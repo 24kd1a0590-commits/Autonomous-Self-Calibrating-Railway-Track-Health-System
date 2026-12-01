@@ -1,4 +1,18 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const configuredBase = import.meta.env.VITE_API_URL
+  ? import.meta.env.VITE_API_URL.replace(/\/+$/, "")
+  : "";
+
+// In Vite dev/preview without VITE_API_URL, use relative paths routed through Vite proxy.
+// In standalone production builds without VITE_API_URL, fall back to local backend.
+export const API_BASE =
+  configuredBase || (import.meta.env.DEV ? "" : "http://127.0.0.1:8000");
+
+export function resolveMediaUrl(url) {
+  if (!url) return null;
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  const normalizedPath = url.startsWith("/") ? url : `/${url}`;
+  return API_BASE ? `${API_BASE}${normalizedPath}` : normalizedPath;
+}
 
 export async function fetchHealth() {
   try {
@@ -6,7 +20,7 @@ export async function fetchHealth() {
     if (!res.ok) return false;
     const data = await res.json();
     return data.status === "online";
-  } catch (err) {
+  } catch {
     return false;
   }
 }

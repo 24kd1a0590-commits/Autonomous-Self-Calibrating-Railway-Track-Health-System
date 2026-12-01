@@ -1,7 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { UploadCloud, Play, RefreshCw, AlertCircle, FileImage, Trash2, Image as ImageIcon } from 'lucide-react';
 import Tooltip from './Tooltip';
-import { getQualityAfter, getDefectCount, getConfidence } from '../utils/formatters';
+import { resolveMediaUrl } from '../services/api';
+import { getQualityBefore, getQualityAfter, getQualityGain, getDefectCount, getConfidence, getReliabilityScore, getReliabilityStatus } from '../utils/formatters';
 
 export default function LiveUploadPanel({ 
   backendOnline, 
@@ -17,9 +18,22 @@ export default function LiveUploadPanel({
   const [selectedTestImage, setSelectedTestImage] = useState("");
   const [fileDimensions, setFileDimensions] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [showLocalPreview, setShowLocalPreview] = useState(false);
+  const [imgLoadError, setImgLoadError] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [activeTab, setActiveTab] = useState('FINAL'); // 'ORIGINAL' | 'CALIBRATED' | 'FINAL'
+  const [activeTab, setActiveTab] = useState('FINAL'); // 'ORIGINAL' | 'RAW_DETECT' | 'CALIBRATED' | 'FINAL'
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (activeInspection?.id) {
+      setShowLocalPreview(false);
+      setImgLoadError(false);
+    }
+  }, [activeInspection?.id]);
+
+  useEffect(() => {
+    setImgLoadError(false);
+  }, [activeTab, imagePreview]);
 
   const handleFileSelect = (file) => {
     if (!file) return;
@@ -32,6 +46,7 @@ export default function LiveUploadPanel({
 
     setSelectedFile(file);
     setSelectedTestImage("");
+    setShowLocalPreview(true);
 
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -59,7 +74,9 @@ export default function LiveUploadPanel({
     setSelectedFile(null);
     setSelectedTestImage("");
     setImagePreview(null);
+    setShowLocalPreview(false);
     setFileDimensions(null);
+    setImgLoadError(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -76,26 +93,52 @@ export default function LiveUploadPanel({
     setSelectedTestImage(filename);
     setSelectedFile(null);
     setImagePreview(null);
+    setShowLocalPreview(false);
     if (filename) {
       onSelectTestImage(filename);
     }
   };
 
-  // Determine current display image URL:
+  // Determine current display image URL matching selected tab & inspection state:
+  const rawBackendUrl = activeInspection?.image_urls?.original || activeInspection?.original_image;
+  const rawAnnotatedUrl = activeInspection?.image_urls?.raw_annotated || activeInspection?.raw_annotated_image || rawBackendUrl;
+  const calibratedBackendUrl = activeInspection?.image_urls?.calibrated || activeInspection?.calibrated_image;
+  const finalAnnotatedUrl = activeInspection?.image_urls?.annotated || activeInspection?.annotated_image;
+
   const currentDisplayedImage = isInspecting
     ? null
-    : (selectedFile && imagePreview)
+    : showLocalPreview && imagePreview
     ? imagePreview
-    : activeInspection?.image_urls
-    ? (activeTab === 'ORIGINAL' ? activeInspection.image_urls.original :
-       activeTab === 'CALIBRATED' ? activeInspection.image_urls.calibrated :
-       activeTab === 'FINAL' ? activeInspection.image_urls.annotated :
-       activeInspection.image_urls.annotated)
-    : activeInspection?.annotated_image || activeInspection?.original_image || null;
+    : activeInspection
+    ? resolveMediaUrl(
+        activeTab === 'ORIGINAL'
+          ? rawBackendUrl
+          : activeTab === 'RAW_DETECT'
+          ? rawAnnotatedUrl
+          : activeTab === 'CALIBRATED'
+          ? calibratedBackendUrl
+          : finalAnnotatedUrl
+      )
+    : imagePreview || null;
 
+  const qBefore = getQualityBefore(activeInspection).toFixed(1);
   const qualityScore = getQualityAfter(activeInspection).toFixed(1);
+  const qGain = getQualityGain(activeInspection);
   const defectsCount = getDefectCount(activeInspection);
   const confidenceVal = getConfidence(activeInspection).toFixed(2);
+  const rawDefectsList = activeInspection?.raw_detection?.defects || [];
+  const rawDefectCount = activeInspection?.raw_detection?.defect_count ?? rawDefectsList.length;
+  const rawConfidenceVal = (activeInspection?.raw_detection?.confidence ?? 0).toFixed(2);
+  const calibratedDefectsList = activeInspection?.detection?.defects || [];
+  const stabilityPct = activeInspection?.stability_pct ?? Math.round((activeInspection?.stability ?? 1) * 100);
+  const calibStatusText = activeInspection?.calibration?.reverted
+    ? 'REVERTED'
+    : activeInspection?.calibration?.applied
+    ? 'CALIBRATED'
+    : 'OPTIMAL (PASS)';
+  const relScore = getReliabilityScore(activeInspection).toFixed(1);
+  const relStatus = getReliabilityStatus(activeInspection);
+  const isTrustworthy = activeInspection?.is_trustworthy !== false;
 
 
   return (
@@ -215,13 +258,19 @@ export default function LiveUploadPanel({
 
       {/* 2. Visual Center Image Viewer */}
       <div className="panel image-center-viewer-panel" style={{ position: 'relative' }}>
-        <div className="image-viewer-header">
+        <div className="image-viewer-header" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <div className="view-tabs">
             <button 
               className={`view-tab-btn ${activeTab === 'ORIGINAL' ? 'active' : ''}`}
               onClick={() => { setActiveTab('ORIGINAL'); if (onSwitchImageMode) onSwitchImageMode('ORIGINAL'); }}
             >
               ORIGINAL
+            </button>
+            <button 
+              className={`view-tab-btn ${activeTab === 'RAW_DETECT' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('RAW_DETECT'); if (onSwitchImageMode) onSwitchImageMode('RAW_DETECT'); }}
+            >
+              RAW DETECT
             </button>
             <button 
               className={`view-tab-btn ${activeTab === 'CALIBRATED' ? 'active' : ''}`}
@@ -237,13 +286,39 @@ export default function LiveUploadPanel({
             </button>
           </div>
 
-          {activeInspection && (
-            <div className="image-overlay-chips">
-              <span className="overlay-chip chip-cyan">QUALITY {qualityScore}</span>
-              <span className={`overlay-chip ${defectsCount > 0 ? 'chip-ruby' : 'chip-emerald'}`}>
-                DEFECTS {defectsCount}
-              </span>
-              <span className="overlay-chip chip-blue">CONFIDENCE {confidenceVal}</span>
+          {activeInspection && !showLocalPreview && (
+            <div className="image-overlay-chips" style={{ flexWrap: 'wrap' }}>
+              {activeTab === 'ORIGINAL' && (
+                <>
+                  <span className="overlay-chip chip-blue">RAW QUALITY {qBefore}</span>
+                  <span className="overlay-chip chip-cyan">UNCALIBRATED FRAME</span>
+                </>
+              )}
+              {activeTab === 'RAW_DETECT' && (
+                <>
+                  <span className="overlay-chip chip-blue">RAW QUALITY {qBefore}</span>
+                  <span className={`overlay-chip ${rawDefectCount > 0 ? 'chip-ruby' : 'chip-emerald'}`}>
+                    RAW DEFECTS {rawDefectCount}
+                  </span>
+                  <span className="overlay-chip chip-cyan">RAW CONF {rawConfidenceVal}</span>
+                </>
+              )}
+              {activeTab === 'CALIBRATED' && (
+                <>
+                  <span className="overlay-chip chip-cyan">QUALITY {qBefore} → {qualityScore}</span>
+                  <span className="overlay-chip chip-blue">GAIN {qGain >= 0 ? `+${qGain.toFixed(1)}` : qGain.toFixed(1)}</span>
+                  <span className="overlay-chip chip-emerald">{calibStatusText} • STAB {stabilityPct}%</span>
+                </>
+              )}
+              {activeTab === 'FINAL' && (
+                <>
+                  <span className="overlay-chip chip-cyan">QUALITY {qualityScore} ({calibStatusText})</span>
+                  <span className={`overlay-chip ${defectsCount > 0 ? 'chip-ruby' : 'chip-emerald'}`}>
+                    DEFECTS {defectsCount}
+                  </span>
+                  <span className="overlay-chip chip-blue">CONF {confidenceVal} • REL {relScore}</span>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -259,13 +334,19 @@ export default function LiveUploadPanel({
                 Running Image Quality Assessment → Self-Calibration → YOLO Detection → Reliability Evaluation
               </span>
             </div>
-          ) : currentDisplayedImage ? (
+          ) : currentDisplayedImage && !imgLoadError ? (
             <img 
               src={currentDisplayedImage} 
-              alt="Inspection Visual Stage" 
+              alt={`Inspection Visual Stage - ${activeTab}`} 
               className="viewport-img"
               key={currentDisplayedImage}
+              onError={() => setImgLoadError(true)}
             />
+          ) : imgLoadError ? (
+            <div className="viewport-placeholder">
+              <AlertCircle size={36} className="text-ruby" />
+              <span>FAILED TO LOAD IMAGE FROM BACKEND</span>
+            </div>
           ) : (
             <div className="viewport-placeholder">
               <UploadCloud size={40} className="text-dim" />
@@ -273,6 +354,39 @@ export default function LiveUploadPanel({
             </div>
           )}
         </div>
+
+        {activeInspection && !isInspecting && !showLocalPreview && (activeTab === 'FINAL' || activeTab === 'RAW_DETECT') && (
+          <div style={{
+            marginTop: '10px',
+            padding: '8px 12px',
+            backgroundColor: '#070a0f',
+            border: '1px solid #1a2336',
+            borderRadius: '6px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            fontSize: '11px'
+          }}>
+            <span className="font-mono text-muted">
+              {activeTab === 'RAW_DETECT'
+                ? `RAW DETECTIONS (BEFORE CALIBRATION): ${rawDefectCount}`
+                : `CALIBRATED DETECTIONS (${calibStatusText} • ${relStatus}${isTrustworthy ? '' : ' — MANUAL VERIFICATION'}): ${defectsCount}`}
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {(activeTab === 'RAW_DETECT' ? rawDefectsList : calibratedDefectsList).length === 0 ? (
+                <span className="badge-good font-mono">NO DEFECTS IN THIS STAGE</span>
+              ) : (
+                (activeTab === 'RAW_DETECT' ? rawDefectsList : calibratedDefectsList).map((d, idx) => (
+                  <span key={idx} className="badge-critical font-mono">
+                    {d.class} {(d.confidence * 100).toFixed(1)}% [{d.bounding_box?.x1}, {d.bounding_box?.y1}, {d.bounding_box?.x2}, {d.bounding_box?.y2}]
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

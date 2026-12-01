@@ -1,4 +1,6 @@
+import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -6,14 +8,17 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query, Request
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
 
 # Import existing pipeline function and detector from main.py
 from main import run_pipeline, DEFAULT_MODEL
 from algorithms.track_detector import TrackDetector
+
+logger = logging.getLogger("railway_api")
 
 ROOT = Path(__file__).resolve().parent
 DATASETS_DIR = ROOT / "datasets" / "railway_dataset" / "test" / "images"
@@ -21,11 +26,125 @@ OUTPUTS_DIR = ROOT / "outputs"
 UPLOADS_DIR = OUTPUTS_DIR / "live_uploads"
 LIVE_INSPECT_DIR = OUTPUTS_DIR / "live_inspection"
 
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+ALLOWED_PIL_FORMATS = {"JPEG", "PNG"}
+MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "15")))
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+API_HOST = os.getenv("API_HOST", "127.0.0.1")
+API_PORT = int(os.getenv("API_PORT", "8000"))
+API_RELOAD = os.getenv("API_RELOAD", "true").lower() == "true"
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+
+_raw_cors = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
+)
+CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
+CORS_ALLOW_CREDENTIALS = (
+    os.getenv("CORS_ALLOW_CREDENTIALS", "false").lower() == "true"
+    and "*" not in CORS_ORIGINS
+)
+
 # Ensure directories exist
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 LIVE_INSPECT_DIR.mkdir(parents=True, exist_ok=True)
 
 _detector_init_lock = threading.Lock()
+
+
+def resolve_base_url(request: Request) -> str:
+    """Returns configured public base URL or derives it from the incoming request."""
+    if PUBLIC_BASE_URL:
+        return PUBLIC_BASE_URL
+    return str(request.base_url).rstrip("/")
+
+
+def _sanitize_filename(filename: str, fallback_ext: str = ".jpg") -> str:
+    """Strips directory parts and unsafe characters from user-supplied filenames."""
+    base_name = Path(filename).name
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", Path(base_name).stem).strip("._") or "upload"
+    ext = Path(base_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        ext = fallback_ext
+    return f"{stem[:80]}{ext}"
+
+
+def _resolve_dataset_image(test_image: str) -> Path:
+    """Safely resolves a dataset filename within DATASETS_DIR without path traversal."""
+    cleaned = test_image.strip()
+    if not cleaned or Path(cleaned).name != cleaned or "/" in cleaned or "\\" in cleaned:
+        raise HTTPException(status_code=400, detail="Invalid test_image filename.")
+
+    dataset_root = DATASETS_DIR.resolve()
+    candidate = (dataset_root / cleaned).resolve()
+    if not candidate.is_relative_to(dataset_root):
+        raise HTTPException(status_code=400, detail="Invalid test_image path.")
+    if candidate.suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported test_image file type.")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail=f"Test image '{cleaned}' not found in dataset.")
+    return candidate
+
+
+def _save_and_validate_upload(upload: UploadFile, dest_path: Path) -> None:
+    """Streams an uploaded image to disk with size bounds and PIL header verification."""
+    total_bytes = 0
+    try:
+        with open(dest_path, "wb") as buffer:
+            while True:
+                chunk = upload.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Uploaded image exceeds maximum allowed size of {MAX_UPLOAD_MB} MB.",
+                    )
+                buffer.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+        with Image.open(dest_path) as img:
+            img_format = (img.format or "").upper()
+            img.verify()
+        if img_format not in ALLOWED_PIL_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is not a valid JPEG or PNG image.",
+            )
+    except HTTPException:
+        dest_path.unlink(missing_ok=True)
+        raise
+    except (UnidentifiedImageError, OSError):
+        dest_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is corrupted or not a valid JPEG/PNG image.",
+        )
+    except Exception:
+        dest_path.unlink(missing_ok=True)
+        logger.exception("Unexpected error saving upload %s", dest_path.name)
+        raise HTTPException(status_code=500, detail="Failed to process uploaded image.")
+
+
+def _format_defects(detections: list) -> list:
+    """Formats detector bounding box records consistently for API consumers."""
+    formatted = []
+    for d in detections:
+        bbox = d.get("bbox_xyxy", [0, 0, 0, 0])
+        formatted.append({
+            "class": d.get("class_name", "defect"),
+            "confidence": float(d.get("confidence", 0.0)),
+            "bounding_box": {
+                "x1": round(float(bbox[0]), 1),
+                "y1": round(float(bbox[1]), 1),
+                "x2": round(float(bbox[2]), 1),
+                "y2": round(float(bbox[3]), 1),
+            },
+        })
+    return formatted
 
 
 def get_cached_detector(app_instance: FastAPI) -> TrackDetector:
@@ -58,9 +177,9 @@ app = FastAPI(
 # Enable CORS for React Vite frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -82,17 +201,17 @@ def health_check():
 
 @app.get("/api/test-images")
 @app.get("/test-images")
-def get_test_images():
+def get_test_images(request: Request):
     """Returns list of available test images from dataset directory."""
     if not DATASETS_DIR.exists():
         return {"images": []}
     
     image_files = sorted([
         f.name for f in DATASETS_DIR.iterdir()
-        if f.is_file() and f.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
     ])
     
-    base_url = "http://127.0.0.1:8000"
+    base_url = resolve_base_url(request)
     
     items = []
     for img_name in image_files:
@@ -121,40 +240,41 @@ async def inspect_image(
     upload_file_path = None
     original_filename = "test_image.jpg"
 
-    if file is not None and file.filename:
-        # Validate file extension
-        allowed_extensions = {".jpg", ".jpeg", ".png"}
-        file_ext = Path(file.filename).suffix.lower()
-        if file_ext not in allowed_extensions:
+    try:
+        if file is not None and file.filename:
+            file_ext = Path(file.filename).suffix.lower()
+            if file_ext not in ALLOWED_EXTENSIONS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid file type '{file_ext}'. Allowed formats: JPG, JPEG, PNG."
+                )
+
+            sanitized_name = _sanitize_filename(file.filename, fallback_ext=file_ext)
+            original_filename = Path(file.filename).name
+            safe_filename = f"upload_{int(time.time())}_{uuid.uuid4().hex[:6]}_{sanitized_name}"
+            upload_file_path = UPLOADS_DIR / safe_filename
+
+            await run_in_threadpool(_save_and_validate_upload, file, upload_file_path)
+
+        elif test_image:
+            target_path = _resolve_dataset_image(test_image)
+            original_filename = target_path.name
+            safe_filename = f"dataset_{int(time.time())}_{uuid.uuid4().hex[:6]}_{target_path.name}"
+            upload_file_path = UPLOADS_DIR / safe_filename
+            try:
+                shutil.copyfile(target_path, upload_file_path)
+            except OSError:
+                upload_file_path.unlink(missing_ok=True)
+                logger.exception("Failed to copy dataset image %s", target_path.name)
+                raise HTTPException(status_code=500, detail="Failed to prepare dataset image.")
+        else:
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid file type '{file_ext}'. Allowed formats: JPG, JPEG, PNG."
+                detail="No image provided. Upload a file or specify a valid test_image."
             )
-
-        original_filename = file.filename
-        safe_filename = f"upload_{int(time.time())}_{uuid.uuid4().hex[:6]}_{file.filename}"
-        upload_file_path = UPLOADS_DIR / safe_filename
-
-        try:
-            with open(upload_file_path, "wb") as buffer:
-                shutil.copyfileobj(file.file, buffer)
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(e)}")
-
-    elif test_image:
-        target_path = DATASETS_DIR / test_image
-        if not target_path.exists():
-            raise HTTPException(status_code=404, detail=f"Test image '{test_image}' not found in dataset.")
-        
-        original_filename = test_image
-        safe_filename = f"dataset_{int(time.time())}_{test_image}"
-        upload_file_path = UPLOADS_DIR / safe_filename
-        shutil.copy(target_path, upload_file_path)
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail="No image provided. Upload a file or specify a valid test_image."
-        )
+    finally:
+        if file is not None:
+            await file.close()
 
     # Create isolated output directory per inspection run to prevent cache collision
     run_id = f"run_{int(time.time())}_{uuid.uuid4().hex[:6]}"
@@ -171,10 +291,20 @@ async def inspect_image(
             output_dir=run_output_dir,
             detector=detector,
         )
-    except Exception as e:
+    except HTTPException:
+        shutil.rmtree(run_output_dir, ignore_errors=True)
+        raise
+    except ValueError as e:
+        shutil.rmtree(run_output_dir, ignore_errors=True)
+        if upload_file_path is not None:
+            upload_file_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        shutil.rmtree(run_output_dir, ignore_errors=True)
+        logger.exception("Inspection pipeline failure for run %s", run_id)
         raise HTTPException(
             status_code=500,
-            detail=f"Inspection pipeline failure: {str(e)}"
+            detail="Inspection pipeline failed while processing the image."
         )
 
     # Parse metrics
@@ -184,9 +314,12 @@ async def inspect_image(
     
     stability = float(report["calibration"]["stability_score"])
     detections = report.get("detections", [])
+    raw_detections = report.get("raw_detections", [])
     defect_count = len(detections)
+    raw_defect_count = len(raw_detections)
     defect_type = detections[0]["class_name"] if defect_count > 0 else "None"
     confidence = float(detections[0]["confidence"]) if defect_count > 0 else 0.0
+    raw_confidence = float(raw_detections[0]["confidence"]) if raw_defect_count > 0 else 0.0
 
     reliability = float(report["inspection_reliability"]["reliability_score"])
     reliability_status = report["inspection_reliability"]["reliability_status"]
@@ -197,26 +330,22 @@ async def inspect_image(
 
     calib_ops = report["calibration"].get("operations", [])
     calibration_applied = report["calibration"].get("improved", False) and len(calib_ops) > 0 and not any("None" in op or "Reverted" in op for op in calib_ops)
-    calib_method = ", ".join(calib_ops) if calibration_applied else "Calibration not required (Quality optimal)"
+    calibration_reverted = any("Reverted" in op for op in calib_ops)
+    if calibration_applied:
+        calib_method = ", ".join(calib_ops)
+    elif calibration_reverted:
+        calib_method = ", ".join(calib_ops)
+    else:
+        calib_method = "Calibration not required (Quality optimal)"
 
-    base_url = "http://127.0.0.1:8000"
+    base_url = resolve_base_url(request)
 
-    # Format bounding boxes list
-    formatted_defects = []
-    for d in detections:
-        bbox = d.get("bbox_xyxy", [0, 0, 0, 0])
-        formatted_defects.append({
-            "class": d.get("class_name", "defect"),
-            "confidence": float(d.get("confidence", 0.0)),
-            "bounding_box": {
-                "x1": round(bbox[0], 1),
-                "y1": round(bbox[1], 1),
-                "x2": round(bbox[2], 1),
-                "y2": round(bbox[3], 1)
-            }
-        })
+    # Format bounding boxes lists
+    formatted_defects = _format_defects(detections)
+    formatted_raw_defects = _format_defects(raw_detections)
 
     original_url = f"{base_url}/outputs/live_uploads/{upload_file_path.name}"
+    raw_annotated_url = f"{base_url}/outputs/live_inspection/{run_id}/raw_inspection_result.jpg"
     calibrated_url = f"{base_url}/outputs/live_inspection/{run_id}/calibrated_image.jpg"
     annotated_url = f"{base_url}/outputs/live_inspection/{run_id}/final_inspection_result.jpg"
 
@@ -228,8 +357,16 @@ async def inspect_image(
         "shortName": original_filename.split('.')[0][:20],
         
         "original_image": original_url,
+        "raw_annotated_image": raw_annotated_url,
         "calibrated_image": calibrated_url,
         "annotated_image": annotated_url,
+
+        "raw_detection": {
+            "detected": raw_defect_count > 0,
+            "defect_count": raw_defect_count,
+            "confidence": raw_confidence,
+            "defects": formatted_raw_defects
+        },
 
         "detection": {
             "detected": defect_count > 0,
@@ -246,6 +383,7 @@ async def inspect_image(
 
         "calibration": {
             "applied": calibration_applied,
+            "reverted": calibration_reverted,
             "method": calib_method,
             "improvement": q_gain,
             "operations": calib_ops,
@@ -279,6 +417,7 @@ async def inspect_image(
         "components": report["inspection_reliability"].get("components", {}),
         "image_urls": {
             "original": original_url,
+            "raw_annotated": raw_annotated_url,
             "calibrated": calibrated_url,
             "annotated": annotated_url
         }
@@ -289,5 +428,5 @@ async def inspect_image(
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("api:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run("api:app", host=API_HOST, port=API_PORT, reload=API_RELOAD)
 

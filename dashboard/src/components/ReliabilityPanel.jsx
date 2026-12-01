@@ -39,6 +39,7 @@ export default function ReliabilityPanel({ data }) {
   };
 
   const trustTagColor = relNum >= 75 ? 'badge-good' : relNum >= 50 ? 'badge-warning' : 'badge-critical';
+  const isTrustworthy = data.is_trustworthy !== false && relNum >= 50;
 
   return (
     <div className="panel visual-reliability-panel">
@@ -48,7 +49,7 @@ export default function ReliabilityPanel({ data }) {
           <Tooltip text="Measures trustworthiness of inspection results based on frame quality, calibration stability, detection confidence, and penalties." />
         </span>
         <div className={`rel-status-badge ${trustTagColor}`}>
-          {statusText.includes('TRUST') ? statusText : `${statusText} TRUST`}
+          {statusText.includes('TRUST') ? statusText : `${statusText} TRUST`} • {isTrustworthy ? 'TRUSTWORTHY' : 'MANUAL REVIEW'}
         </div>
       </div>
 

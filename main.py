@@ -308,45 +308,35 @@ def run_pipeline(image_path, model_path, output_dir, detector=None):
     )
 
     # -----------------------------------------------------
-    # ANNOTATED OUTPUT
+    # ANNOTATED OUTPUTS (RAW vs CALIBRATED)
     # -----------------------------------------------------
 
-    annotated = image.copy()
+    def _draw_detections(base_img, det_list, color=(0, 0, 255)):
+        canvas = base_img.copy()
+        for detection in det_list:
+            x1, y1, x2, y2 = map(int, detection["bbox_xyxy"])
+            confidence = detection["confidence"]
+            label = f"{detection['class_name']} {confidence:.2f}"
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 3)
+            cv2.putText(
+                canvas,
+                label,
+                (x1, max(25, y1 - 10)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                color,
+                2,
+            )
+        return canvas
 
-    for detection in detections:
+    raw_det_res = calibration_result.get("raw_detection_result")
+    raw_detections = raw_det_res["detections"] if raw_det_res is not None else []
 
-        x1, y1, x2, y2 = map(
-            int,
-            detection["bbox_xyxy"]
-        )
+    raw_annotated = _draw_detections(image, raw_detections, color=(0, 165, 255))
+    raw_annotated_path = output_dir / "raw_inspection_result.jpg"
+    cv2.imwrite(str(raw_annotated_path), raw_annotated)
 
-        confidence = detection[
-            "confidence"
-        ]
-
-        label = (
-            f"{detection['class_name']} "
-            f"{confidence:.2f}"
-        )
-
-        cv2.rectangle(
-            annotated,
-            (x1, y1),
-            (x2, y2),
-            (0, 0, 255),
-            3
-        )
-
-        cv2.putText(
-            annotated,
-            label,
-            (x1, max(25, y1 - 10)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.7,
-            (0, 0, 255),
-            2,
-        )
-
+    annotated = _draw_detections(calibrated_image, detections, color=(0, 0, 255))
     annotated_path = (
         output_dir / "final_inspection_result.jpg"
     )
@@ -387,6 +377,8 @@ def run_pipeline(image_path, model_path, output_dir, detector=None):
             ],
         },
 
+        "raw_detections": raw_detections,
+
         "detections": detections,
 
         "inspection_reliability": reliability,
@@ -396,6 +388,9 @@ def run_pipeline(image_path, model_path, output_dir, detector=None):
         "decision_support": decision,
 
         "outputs": {
+            "raw_annotated_image": str(
+                raw_annotated_path
+            ),
             "calibrated_image": str(
                 calibrated_path
             ),

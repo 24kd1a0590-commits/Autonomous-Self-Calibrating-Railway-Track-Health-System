@@ -267,6 +267,7 @@ class TestPipelineAndAPICaching(unittest.TestCase):
             api.app.state.detector = None
             with patch.object(api, "TrackDetector", return_value=mock_det) as ctor_mock, \
                  patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
+                 patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool), \
                  patch.object(api, "UPLOADS_DIR", uploads_dir), \
                  patch.object(api, "LIVE_INSPECT_DIR", inspect_dir):
 
@@ -277,7 +278,7 @@ class TestPipelineAndAPICaching(unittest.TestCase):
                     self.assertEqual(ctor_mock.call_count, 1)
                     self.assertIs(api.app.state.detector, mock_det)
 
-                    fake_request = SimpleNamespace(app=api.app)
+                    fake_request = SimpleNamespace(app=api.app, base_url="http://127.0.0.1:8000/")
                     for _ in range(3):
                         with open(img_bytes_path, "rb") as f:
                             upload = UploadFile(filename="track.jpg", file=f)
