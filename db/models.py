@@ -26,6 +26,7 @@ class Inspection(Base):
         Index("ix_inspections_source_created", "source_type", "created_at"),
         Index("ix_inspections_defect_created", "primary_defect_type", "created_at"),
         Index("ix_inspections_filename", "filename"),
+        Index("ix_inspections_geo", "latitude", "longitude"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)

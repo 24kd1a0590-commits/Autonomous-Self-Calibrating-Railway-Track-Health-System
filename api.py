@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ from PIL import Image, UnidentifiedImageError
 from main import run_pipeline, DEFAULT_MODEL
 from algorithms.track_detector import TrackDetector
 from db import (
+    get_geospatial_analytics,
     get_inspection_by_id,
     init_db,
     list_inspections,
@@ -204,6 +206,50 @@ def _save_deduplicated_upload(
         raise HTTPException(status_code=500, detail="Failed to process uploaded image.")
 
 
+def _parse_optional_coordinates(
+    latitude: Optional[str],
+    longitude: Optional[str],
+) -> tuple[Optional[float], Optional[float]]:
+    """Validates optional GPS coordinates: latitude in [-90, 90], longitude in [-180, 180]."""
+    raw_lat = "" if latitude is None else str(latitude).strip()
+    raw_lon = "" if longitude is None else str(longitude).strip()
+
+    if not raw_lat and not raw_lon:
+        return None, None
+    if bool(raw_lat) != bool(raw_lon):
+        raise HTTPException(
+            status_code=400,
+            detail="Both latitude and longitude must be provided together.",
+        )
+
+    try:
+        lat_val = float(raw_lat)
+        lon_val = float(raw_lon)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid GPS coordinates. Latitude and longitude must be numeric values.",
+        )
+
+    if not math.isfinite(lat_val) or not math.isfinite(lon_val):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid GPS coordinates. Non-finite values are not allowed.",
+        )
+    if not (-90.0 <= lat_val <= 90.0):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid latitude. Must be between -90 and 90 degrees.",
+        )
+    if not (-180.0 <= lon_val <= 180.0):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid longitude. Must be between -180 and 180 degrees.",
+        )
+
+    return lat_val, lon_val
+
+
 def _parse_date_filter(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
     """Parses YYYY-MM-DD or ISO-8601 timestamps into UTC-aware datetimes."""
     if value is None or not value.strip():
@@ -350,13 +396,17 @@ def get_test_images(request: Request):
 async def inspect_image(
     request: Request,
     file: Optional[UploadFile] = File(None),
-    test_image: Optional[str] = Form(None)
+    test_image: Optional[str] = Form(None),
+    latitude: Annotated[Optional[str], Form()] = None,
+    longitude: Annotated[Optional[str], Form()] = None,
 ):
     """
-    Receives an uploaded image or test_image filename from datasets,
+    Receives an uploaded image or test_image filename from datasets plus optional GPS coordinates,
     runs the self-calibration, YOLO defect detection, reliability evaluation,
     and decision support pipeline, returning real inspection results.
     """
+    parsed_lat, parsed_lon = _parse_optional_coordinates(latitude, longitude)
+
     upload_file_path = None
     created_upload_file = False
     original_rel_path = ""
@@ -544,8 +594,8 @@ async def inspect_image(
         "reason": str(decision.get("reason", "")),
         "calibration_operations": calib_ops,
         "components": report["inspection_reliability"].get("components", {}),
-        "latitude": None,
-        "longitude": None,
+        "latitude": parsed_lat,
+        "longitude": parsed_lon,
         "image_urls": {
             "original": original_url,
             "raw_annotated": raw_annotated_url,
@@ -585,6 +635,7 @@ async def get_inspections(
     defect_type: Annotated[Optional[str], Query()] = None,
     date_from: Annotated[Optional[str], Query()] = None,
     date_to: Annotated[Optional[str], Query()] = None,
+    has_location: Annotated[Optional[bool], Query()] = None,
     include_summary: Annotated[bool, Query()] = True,
 ):
     """Returns paginated persisted inspection summaries ordered newest-first."""
@@ -607,6 +658,7 @@ async def get_inspections(
             defect_type=defect_type,
             date_from=parsed_from,
             date_to=parsed_to,
+            has_location=has_location,
             include_summary=include_summary,
         )
     except HTTPException:
@@ -625,6 +677,45 @@ async def get_inspections(
     if summary is not None:
         payload["summary"] = summary
     return payload
+
+
+@app.get("/api/inspections/geospatial")
+async def get_geospatial_inspections(
+    request: Request,
+    condition: Annotated[Optional[str], Query()] = None,
+    risk_level: Annotated[Optional[str], Query()] = None,
+    source_type: Annotated[Optional[str], Query()] = None,
+    defect_type: Annotated[Optional[str], Query()] = None,
+    date_from: Annotated[Optional[str], Query()] = None,
+    date_to: Annotated[Optional[str], Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+):
+    """Returns geotagged inspection markers, spatial area distributions, and defect hotspots."""
+    parsed_from = _parse_date_filter(date_from, end_of_day=False)
+    parsed_to = _parse_date_filter(date_to, end_of_day=True)
+    if parsed_from is not None and parsed_to is not None and parsed_from > parsed_to:
+        raise HTTPException(status_code=400, detail="date_from cannot be later than date_to.")
+
+    base_url = resolve_base_url(request)
+    try:
+        session_factory = get_db_session_factory(request.app)
+        return await run_in_threadpool(
+            get_geospatial_analytics,
+            session_factory,
+            base_url=base_url,
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            defect_type=defect_type,
+            date_from=parsed_from,
+            date_to=parsed_to,
+            limit=limit,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to fetch geospatial inspection intelligence")
+        raise HTTPException(status_code=500, detail="Failed to retrieve geospatial inspection data.")
 
 
 @app.get("/api/inspections/{inspection_id}")

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { UploadCloud, Play, RefreshCw, AlertCircle, FileImage, Trash2, Image as ImageIcon } from 'lucide-react';
+import { UploadCloud, Play, RefreshCw, AlertCircle, FileImage, Trash2, Image as ImageIcon, MapPin, Crosshair } from 'lucide-react';
 import Tooltip from './Tooltip';
 import { resolveMediaUrl } from '../services/api';
 import { getQualityBefore, getQualityAfter, getQualityGain, getDefectCount, getConfidence, getReliabilityScore, getReliabilityStatus } from '../utils/formatters';
@@ -12,7 +12,9 @@ export default function LiveUploadPanel({
   testImages = [],
   uploadError,
   activeInspection,
-  onSwitchImageMode
+  onSwitchImageMode,
+  geoCoords = { latitude: "", longitude: "" },
+  onGeoCoordsChange,
 }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedTestImage, setSelectedTestImage] = useState("");
@@ -22,6 +24,8 @@ export default function LiveUploadPanel({
   const [imgLoadError, setImgLoadError] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [activeTab, setActiveTab] = useState('FINAL'); // 'ORIGINAL' | 'RAW_DETECT' | 'CALIBRATED' | 'FINAL'
+  const [gpsStatus, setGpsStatus] = useState("");
+  const [locatingGps, setLocatingGps] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -99,6 +103,47 @@ export default function LiveUploadPanel({
     }
   };
 
+  const handleCaptureBrowserGps = () => {
+    if (!navigator?.geolocation) {
+      setGpsStatus("Browser geolocation unavailable — enter coordinates manually.");
+      return;
+    }
+    setLocatingGps(true);
+    setGpsStatus("Requesting browser GPS permission...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocatingGps(false);
+        const lat = pos.coords.latitude.toFixed(6);
+        const lon = pos.coords.longitude.toFixed(6);
+        if (onGeoCoordsChange) {
+          onGeoCoordsChange({ latitude: lat, longitude: lon });
+        }
+        setGpsStatus(`GPS acquired (±${Math.round(pos.coords.accuracy)} m)`);
+      },
+      (err) => {
+        setLocatingGps(false);
+        const msg =
+          err.code === 1
+            ? "GPS permission denied — enter coordinates manually or leave blank."
+            : "Unable to acquire GPS fix — enter coordinates manually.";
+        setGpsStatus(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const latNum = geoCoords.latitude === "" ? null : Number(geoCoords.latitude);
+  const lonNum = geoCoords.longitude === "" ? null : Number(geoCoords.longitude);
+  const coordValidationError =
+    (geoCoords.latitude !== "" && geoCoords.longitude === "") ||
+    (geoCoords.latitude === "" && geoCoords.longitude !== "")
+      ? "Provide both latitude and longitude, or clear both."
+      : (latNum !== null && (Number.isNaN(latNum) || latNum < -90 || latNum > 90))
+        ? "Latitude must be between -90 and 90."
+        : (lonNum !== null && (Number.isNaN(lonNum) || lonNum < -180 || lonNum > 180))
+          ? "Longitude must be between -180 and 180."
+          : "";
+
   // Determine current display image URL matching selected tab & inspection state:
   const rawBackendUrl = activeInspection?.image_urls?.original || activeInspection?.original_image;
   const rawAnnotatedUrl = activeInspection?.image_urls?.raw_annotated || activeInspection?.raw_annotated_image || rawBackendUrl;
@@ -167,29 +212,43 @@ export default function LiveUploadPanel({
           <label className="dataset-label font-mono flex-center-gap" style={{ fontSize: '11px', color: '#00f0ff', marginBottom: '4px', display: 'block' }}>
             <ImageIcon size={13} /> SELECT FROM TEST DATASET ({testImages.length} IMAGES AVAILABLE):
           </label>
-          <select 
-            className="dataset-dropdown font-mono" 
-            value={selectedTestImage}
-            onChange={handleDatasetChange}
-            disabled={isInspecting || !backendOnline}
-            style={{
-              width: '100%',
-              backgroundColor: '#0a0f1d',
-              color: '#38bdf8',
-              border: '1px solid #1e293b',
-              borderRadius: '6px',
-              padding: '8px 12px',
-              fontSize: '12px',
-              cursor: 'pointer'
-            }}
-          >
-            <option value="">-- Choose a Dataset Test Image --</option>
-            {testImages.map((img) => (
-              <option key={img.filename} value={img.filename}>
-                {img.filename}
-              </option>
-            ))}
-          </select>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <select 
+              className="dataset-dropdown font-mono" 
+              value={selectedTestImage}
+              onChange={handleDatasetChange}
+              disabled={isInspecting || !backendOnline}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                backgroundColor: '#0a0f1d',
+                color: '#38bdf8',
+                border: '1px solid #1e293b',
+                borderRadius: '6px',
+                padding: '8px 12px',
+                fontSize: '12px',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="">-- Choose a Dataset Test Image --</option>
+              {testImages.map((img) => (
+                <option key={img.filename} value={img.filename}>
+                  {img.filename}
+                </option>
+              ))}
+            </select>
+            {selectedTestImage && !selectedFile && (
+              <button
+                type="button"
+                className="btn-run-inspection"
+                style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}
+                onClick={() => onSelectTestImage(selectedTestImage)}
+                disabled={isInspecting || !backendOnline}
+              >
+                <Play size={13} /> RUN
+              </button>
+            )}
+          </div>
         </div>
 
         {!selectedFile ? (
@@ -254,6 +313,70 @@ export default function LiveUploadPanel({
             </div>
           </div>
         )}
+
+        {/* Optional GPS Capture & Manual Geolocation Entry */}
+        <div className="geo-input-card">
+          <div className="geo-input-header">
+            <span className="font-mono flex-center-gap">
+              <MapPin size={12} className="text-cyan" /> OPTIONAL GPS TAG
+            </span>
+            <div className="geo-header-actions">
+              <button
+                type="button"
+                className="geo-gps-btn font-mono"
+                onClick={handleCaptureBrowserGps}
+                disabled={locatingGps || isInspecting}
+              >
+                <Crosshair size={11} /> {locatingGps ? 'LOCATING...' : 'USE GPS'}
+              </button>
+              {(geoCoords.latitude !== "" || geoCoords.longitude !== "") && (
+                <button
+                  type="button"
+                  className="geo-clear-btn font-mono"
+                  onClick={() => {
+                    if (onGeoCoordsChange) onGeoCoordsChange({ latitude: "", longitude: "" });
+                    setGpsStatus("");
+                  }}
+                >
+                  CLEAR
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="geo-fields-row">
+            <label className="geo-field">
+              <span className="font-mono">LAT</span>
+              <input
+                type="number"
+                step="any"
+                min="-90"
+                max="90"
+                placeholder="-90 to 90"
+                value={geoCoords.latitude}
+                onChange={(e) => onGeoCoordsChange && onGeoCoordsChange({ ...geoCoords, latitude: e.target.value })}
+              />
+            </label>
+            <label className="geo-field">
+              <span className="font-mono">LON</span>
+              <input
+                type="number"
+                step="any"
+                min="-180"
+                max="180"
+                placeholder="-180 to 180"
+                value={geoCoords.longitude}
+                onChange={(e) => onGeoCoordsChange && onGeoCoordsChange({ ...geoCoords, longitude: e.target.value })}
+              />
+            </label>
+          </div>
+
+          {(coordValidationError || gpsStatus) && (
+            <div className={`geo-status-note font-mono ${coordValidationError ? 'text-ruby' : 'text-muted'}`}>
+              {coordValidationError || gpsStatus}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2. Visual Center Image Viewer */}
@@ -317,6 +440,11 @@ export default function LiveUploadPanel({
                     DEFECTS {defectsCount}
                   </span>
                   <span className="overlay-chip chip-blue">CONF {confidenceVal} • REL {relScore}</span>
+                  {activeInspection.latitude != null && activeInspection.longitude != null && (
+                    <span className="overlay-chip chip-emerald">
+                      GPS {Number(activeInspection.latitude).toFixed(4)}, {Number(activeInspection.longitude).toFixed(4)}
+                    </span>
+                  )}
                 </>
               )}
             </div>

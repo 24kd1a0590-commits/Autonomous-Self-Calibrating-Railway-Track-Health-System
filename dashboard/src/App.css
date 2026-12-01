@@ -1608,3 +1608,394 @@ body {
     cursor: default;
   }
 }
+
+/* ==========================================================================
+   7. P2.2 GEOSPATIAL RAILWAY GIS & GPS TAGGING
+   ========================================================================== */
+.geo-input-card {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  background: rgba(7, 10, 15, 0.82);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.geo-input-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.geo-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.geo-gps-btn,
+.geo-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 0.25rem 0.55rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.geo-gps-btn {
+  background: rgba(0, 240, 255, 0.14);
+  color: var(--cyan);
+  border: 1px solid var(--border-cyan);
+}
+
+.geo-clear-btn {
+  background: #0d131d;
+  color: var(--text-dim);
+  border: 1px solid var(--border-dim);
+}
+
+.geo-fields-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.geo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+
+  span {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+  }
+
+  input {
+    background: #0d131d;
+    border: 1px solid var(--border-dim);
+    color: var(--text-primary, #e5e7eb);
+    border-radius: 4px;
+    padding: 0.32rem 0.5rem;
+    font-size: 0.72rem;
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.geo-status-note {
+  font-size: 0.64rem;
+}
+
+.gis-workspace-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.gis-toolbar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.gis-toolbar-top {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.gis-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.gis-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.gis-filters-and-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.gis-kpi-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.gis-kpi-badge {
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 0.25rem 0.55rem;
+  border-radius: 4px;
+  border: 1px solid var(--border-dim);
+  background: rgba(7, 10, 15, 0.85);
+  color: var(--text-muted);
+
+  &.kpi-warn {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.35);
+  }
+
+  &.kpi-danger {
+    color: #ff3b5c;
+    border-color: rgba(255, 59, 92, 0.35);
+  }
+}
+
+.gis-grid-layout {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 0.9rem;
+  align-items: stretch;
+}
+
+.gis-map-panel {
+  padding: 0.5rem;
+}
+
+.gis-map-frame {
+  position: relative;
+  width: 100%;
+  height: 520px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-dim);
+}
+
+.railway-leaflet-map {
+  width: 100%;
+  height: 100%;
+  background: #070a0f;
+}
+
+.gis-dark-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(0.75);
+}
+
+.gis-empty-overlay {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 500;
+  background: rgba(9, 14, 23, 0.92);
+  border: 1px solid var(--border-cyan);
+  border-radius: 6px;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  pointer-events: none;
+}
+
+.gis-empty-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+
+  strong {
+    color: var(--cyan);
+    font-size: 0.72rem;
+  }
+}
+
+.gis-drawer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 538px;
+}
+
+.gis-drawer-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.gis-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.gis-detail-card,
+.gis-compare-card {
+  background: rgba(7, 10, 15, 0.82);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.gis-card-title-row,
+.gis-subblock-header,
+.gis-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.gis-detail-stats,
+.gis-compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+  font-size: 0.68rem;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  small {
+    font-size: 0.56rem;
+    color: var(--text-dim);
+  }
+}
+
+.gis-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.gis-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.gis-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  background: rgba(13, 19, 29, 0.9);
+  border: 1px solid var(--border-dim);
+  border-radius: 5px;
+  font-size: 0.68rem;
+
+  &.clickable {
+    cursor: pointer;
+  }
+}
+
+.gis-list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  cursor: pointer;
+
+  strong {
+    font-size: 0.7rem;
+  }
+
+  span {
+    font-size: 0.62rem;
+  }
+}
+
+.gis-popup-card {
+  min-width: 215px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  color: #e5e7eb;
+}
+
+.gis-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #00f0ff;
+}
+
+.gis-popup-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.55rem;
+  font-size: 0.66rem;
+}
+
+.gis-popup-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.gis-btn-primary,
+.gis-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0.3rem 0.55rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.gis-btn-primary {
+  background: #00f0ff;
+  color: #070a0f;
+  border: none;
+}
+
+.gis-btn-secondary {
+  background: #111827;
+  color: #e5e7eb;
+  border: 1px solid #334155;
+}
+
+.gis-helper-note {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  margin: 0;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #0d131d !important;
+  color: #e5e7eb !important;
+  border: 1px solid #1e293b;
+}
+
+@media (max-width: 1050px) {
+  .gis-grid-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .gis-map-frame {
+    height: 400px;
+  }
+}

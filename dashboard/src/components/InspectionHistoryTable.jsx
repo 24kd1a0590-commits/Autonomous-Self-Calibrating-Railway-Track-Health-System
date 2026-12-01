@@ -9,6 +9,7 @@ const DEFAULT_FILTERS = {
   risk_level: 'ALL',
   source_type: 'ALL',
   defect_type: 'ALL',
+  has_location: 'ALL',
   date_from: '',
   date_to: '',
 };
@@ -44,6 +45,11 @@ const HistoryRow = memo(function HistoryRow({ item, isSelected, onSelectInspecti
       </td>
       <td className="col-meta font-mono">{sourceLabel}</td>
       <td className="col-meta font-mono">{timestampLabel}</td>
+      <td className="col-meta font-mono">
+        {item.latitude != null && item.longitude != null
+          ? `${Number(item.latitude).toFixed(4)}, ${Number(item.longitude).toFixed(4)}`
+          : '—'}
+      </td>
       <td className={`col-thi font-mono ${condClass}`}>{thi}</td>
       <td className={`col-defects font-mono ${defects > 0 ? 'text-ruby' : 'text-emerald'}`}>
         {defects}
@@ -78,6 +84,7 @@ export default function InspectionHistoryTable({
     || activeFilters.risk_level !== 'ALL'
     || activeFilters.source_type !== 'ALL'
     || activeFilters.defect_type !== 'ALL'
+    || (activeFilters.has_location && activeFilters.has_location !== 'ALL')
     || Boolean(activeFilters.date_from)
     || Boolean(activeFilters.date_to)
   ), [activeFilters]);
@@ -212,6 +219,18 @@ export default function InspectionHistoryTable({
               </label>
 
               <label className="history-filter-control">
+                <span>GPS</span>
+                <select
+                  value={activeFilters.has_location || 'ALL'}
+                  onChange={(e) => updateFilter({ has_location: e.target.value })}
+                >
+                  <option value="ALL">ALL</option>
+                  <option value="GEOTAGGED">GEOTAGGED</option>
+                  <option value="UNTAGGED">NO GPS</option>
+                </select>
+              </label>
+
+              <label className="history-filter-control">
                 <span>FROM</span>
                 <input
                   type="date"
@@ -248,6 +267,7 @@ export default function InspectionHistoryTable({
                   <th>IMAGE</th>
                   <th>SOURCE</th>
                   <th>TIMESTAMP</th>
+                  <th>LOCATION</th>
                   <th>THI</th>
                   <th>DEFECTS</th>
                   <th>RELIABILITY</th>
@@ -258,13 +278,13 @@ export default function InspectionHistoryTable({
               <tbody>
                 {loading && displayedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="history-empty-cell font-mono">
+                    <td colSpan={9} className="history-empty-cell font-mono">
                       LOADING INSPECTION HISTORY...
                     </td>
                   </tr>
                 ) : displayedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="history-empty-cell font-mono">
+                    <td colSpan={9} className="history-empty-cell font-mono">
                       NO INSPECTIONS MATCH SELECTED FILTERS.
                     </td>
                   </tr>

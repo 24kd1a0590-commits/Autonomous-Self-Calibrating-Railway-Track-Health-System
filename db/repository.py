@@ -115,8 +115,8 @@ def save_inspection_record(
         recommendation=str(payload["recommendation"]),
         priority=str(payload["priority"]),
         reason=str(payload.get("reason", "")),
-        latitude=None,
-        longitude=None,
+        latitude=float(payload["latitude"]) if payload.get("latitude") is not None else None,
+        longitude=float(payload["longitude"]) if payload.get("longitude") is not None else None,
     )
     record.detections.extend(_build_defect_rows(record.id, "raw", raw_defects))
     record.detections.extend(_build_defect_rows(record.id, "calibrated", cal_defects))
@@ -134,6 +134,52 @@ def save_inspection_record(
         session.close()
 
 
+def _build_inspection_filters(
+    condition: Optional[str] = None,
+    risk_level: Optional[str] = None,
+    source_type: Optional[str] = None,
+    trustworthy: Optional[bool] = None,
+    defect_type: Optional[str] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    has_location: Optional[bool] = None,
+) -> list:
+    filters = []
+    if condition:
+        filters.append(Inspection.condition == condition.strip().upper())
+    if risk_level:
+        filters.append(Inspection.risk_level == risk_level.strip().upper())
+    if source_type:
+        filters.append(Inspection.source_type == source_type.strip().lower())
+    if trustworthy is not None:
+        filters.append(Inspection.is_trustworthy == trustworthy)
+    if defect_type:
+        cleaned_defect = defect_type.strip().lower()
+        if cleaned_defect == "none":
+            filters.append(Inspection.defect_count == 0)
+        else:
+            filters.append(
+                (func.lower(Inspection.primary_defect_type) == cleaned_defect)
+                | exists(
+                    select(DefectDetection.id).where(
+                        DefectDetection.inspection_id == Inspection.id,
+                        DefectDetection.stage == "calibrated",
+                        func.lower(DefectDetection.class_name) == cleaned_defect,
+                    )
+                )
+            )
+    if date_from is not None:
+        filters.append(Inspection.created_at >= date_from)
+    if date_to is not None:
+        filters.append(Inspection.created_at <= date_to)
+    if has_location is True:
+        filters.append(Inspection.latitude.is_not(None))
+        filters.append(Inspection.longitude.is_not(None))
+    elif has_location is False:
+        filters.append(Inspection.latitude.is_(None) | Inspection.longitude.is_(None))
+    return filters
+
+
 def list_inspections(
     session_factory: sessionmaker,
     limit: int = 20,
@@ -145,6 +191,7 @@ def list_inspections(
     defect_type: Optional[str] = None,
     date_from: Optional[datetime] = None,
     date_to: Optional[datetime] = None,
+    has_location: Optional[bool] = None,
     include_summary: bool = True,
 ) -> tuple[list[Inspection], int, Optional[dict]]:
     """Queries lightweight paginated inspection summaries ordered newest-first."""
@@ -153,34 +200,16 @@ def list_inspections(
         stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
         count_stmt = select(func.count(Inspection.id))
 
-        filters = []
-        if condition:
-            filters.append(Inspection.condition == condition.strip().upper())
-        if risk_level:
-            filters.append(Inspection.risk_level == risk_level.strip().upper())
-        if source_type:
-            filters.append(Inspection.source_type == source_type.strip().lower())
-        if trustworthy is not None:
-            filters.append(Inspection.is_trustworthy == trustworthy)
-        if defect_type:
-            cleaned_defect = defect_type.strip().lower()
-            if cleaned_defect == "none":
-                filters.append(Inspection.defect_count == 0)
-            else:
-                filters.append(
-                    (func.lower(Inspection.primary_defect_type) == cleaned_defect)
-                    | exists(
-                        select(DefectDetection.id).where(
-                            DefectDetection.inspection_id == Inspection.id,
-                            DefectDetection.stage == "calibrated",
-                            func.lower(DefectDetection.class_name) == cleaned_defect,
-                        )
-                    )
-                )
-        if date_from is not None:
-            filters.append(Inspection.created_at >= date_from)
-        if date_to is not None:
-            filters.append(Inspection.created_at <= date_to)
+        filters = _build_inspection_filters(
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            trustworthy=trustworthy,
+            defect_type=defect_type,
+            date_from=date_from,
+            date_to=date_to,
+            has_location=has_location,
+        )
 
         for flt in filters:
             stmt = stmt.where(flt)
@@ -208,6 +237,142 @@ def list_inspections(
                 "risk_counts": {k: int(v) for k, v in risk_rows},
             }
         return records, total, summary
+    finally:
+        session.close()
+
+
+def get_geospatial_analytics(
+    session_factory: sessionmaker,
+    base_url: str,
+    condition: Optional[str] = None,
+    risk_level: Optional[str] = None,
+    source_type: Optional[str] = None,
+    defect_type: Optional[str] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    limit: int = 500,
+) -> dict:
+    """Returns geotagged inspection markers and spatial hotspot/area analytics."""
+    session = session_factory()
+    try:
+        base_filters = _build_inspection_filters(
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            defect_type=defect_type,
+            date_from=date_from,
+            date_to=date_to,
+            has_location=None,
+        )
+        geo_filters = _build_inspection_filters(
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            defect_type=defect_type,
+            date_from=date_from,
+            date_to=date_to,
+            has_location=True,
+        )
+
+        total_stmt = select(func.count(Inspection.id))
+        geo_count_stmt = select(func.count(Inspection.id))
+        geo_stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
+
+        for flt in base_filters:
+            total_stmt = total_stmt.where(flt)
+        for flt in geo_filters:
+            geo_count_stmt = geo_count_stmt.where(flt)
+            geo_stmt = geo_stmt.where(flt)
+
+        total_inspections = int(session.scalar(total_stmt) or 0)
+        geotagged_count = int(session.scalar(geo_count_stmt) or 0)
+        records = list(
+            session.scalars(
+                geo_stmt.order_by(Inspection.created_at.desc(), Inspection.id.desc()).limit(limit)
+            ).all()
+        )
+
+        markers = [serialize_inspection_summary(r, base_url) for r in records]
+        high_risk_locations = []
+        cells: dict[tuple[float, float], dict] = {}
+
+        for m in markers:
+            lat = m["latitude"]
+            lon = m["longitude"]
+            if lat is None or lon is None:
+                continue
+
+            if m["risk_level"] in {"HIGH", "CRITICAL"}:
+                high_risk_locations.append(m)
+
+            key = (round(lat, 3), round(lon, 3))
+            bucket = cells.get(key)
+            if bucket is None:
+                bucket = {
+                    "cell_key": f"{key[0]:.3f},{key[1]:.3f}",
+                    "lat_sum": 0.0,
+                    "lon_sum": 0.0,
+                    "thi_sum": 0.0,
+                    "inspection_count": 0,
+                    "defect_inspections_count": 0,
+                    "total_defects": 0,
+                    "high_risk_count": 0,
+                    "defect_types": set(),
+                    "inspection_ids": [],
+                    "risk_breakdown": {"LOW": 0, "MEDIUM": 0, "HIGH": 0, "CRITICAL": 0},
+                }
+                cells[key] = bucket
+
+            bucket["lat_sum"] += lat
+            bucket["lon_sum"] += lon
+            bucket["thi_sum"] += float(m["thi"])
+            bucket["inspection_count"] += 1
+            bucket["total_defects"] += int(m["defects"])
+            if int(m["defects"]) > 0:
+                bucket["defect_inspections_count"] += 1
+            if m["risk_level"] in bucket["risk_breakdown"]:
+                bucket["risk_breakdown"][m["risk_level"]] += 1
+            if m["risk_level"] in {"HIGH", "CRITICAL"}:
+                bucket["high_risk_count"] += 1
+            if m["defect_type"] and m["defect_type"] != "None":
+                bucket["defect_types"].add(m["defect_type"])
+            bucket["inspection_ids"].append(m["id"])
+
+        area_distribution = []
+        repeated_defect_hotspots = []
+        for bucket in cells.values():
+            count = bucket["inspection_count"]
+            area_item = {
+                "cell_key": bucket["cell_key"],
+                "latitude": round(bucket["lat_sum"] / count, 6),
+                "longitude": round(bucket["lon_sum"] / count, 6),
+                "inspection_count": count,
+                "defect_inspections_count": bucket["defect_inspections_count"],
+                "total_defects": bucket["total_defects"],
+                "avg_thi": round(bucket["thi_sum"] / count, 2),
+                "high_risk_count": bucket["high_risk_count"],
+                "defect_types": sorted(bucket["defect_types"]),
+                "risk_breakdown": bucket["risk_breakdown"],
+                "inspection_ids": bucket["inspection_ids"],
+            }
+            area_distribution.append(area_item)
+            if bucket["total_defects"] >= 2 or bucket["defect_inspections_count"] >= 2:
+                repeated_defect_hotspots.append(area_item)
+
+        area_distribution.sort(key=lambda c: (-c["inspection_count"], -c["total_defects"], c["avg_thi"]))
+        repeated_defect_hotspots.sort(key=lambda c: (-c["total_defects"], -c["defect_inspections_count"], c["avg_thi"]))
+
+        return {
+            "total_inspections": total_inspections,
+            "geotagged_count": geotagged_count,
+            "high_risk_count": len(high_risk_locations),
+            "area_count": len(area_distribution),
+            "hotspot_count": len(repeated_defect_hotspots),
+            "markers": markers,
+            "area_distribution": area_distribution,
+            "repeated_defect_hotspots": repeated_defect_hotspots,
+            "high_risk_locations": high_risk_locations,
+        }
     finally:
         session.close()
 

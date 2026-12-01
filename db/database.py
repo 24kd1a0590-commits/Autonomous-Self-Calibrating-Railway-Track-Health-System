@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -63,6 +63,15 @@ def init_db(database_url: Optional[str] = None, engine: Optional[Engine] = None)
     """Initializes database engine, creates tables/indexes if missing, and returns (engine, session_factory)."""
     target_engine = engine if engine is not None else create_engine_for_url(database_url)
     Base.metadata.create_all(bind=target_engine)
+
+    # Preserve compatibility with pre-existing DBs that may lack nullable geo columns.
+    existing_cols = {col["name"] for col in inspect(target_engine).get_columns("inspections")}
+    with target_engine.begin() as conn:
+        if "latitude" not in existing_cols:
+            conn.execute(text("ALTER TABLE inspections ADD COLUMN latitude FLOAT"))
+        if "longitude" not in existing_cols:
+            conn.execute(text("ALTER TABLE inspections ADD COLUMN longitude FLOAT"))
+
     # Ensure newly declared indexes are also created on pre-existing database tables.
     for table in Base.metadata.sorted_tables:
         for index in table.indexes:

@@ -14,7 +14,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from fastapi import HTTPException
-from sqlalchemy import inspect as sa_inspect, select
+from sqlalchemy import create_engine, inspect as sa_inspect, select, text
 from starlette.datastructures import UploadFile
 
 import api
@@ -426,6 +426,159 @@ class TestDatabasePersistence(unittest.TestCase):
                 records, _, summary = list_inspections(db_factory, include_summary=False)
                 self.assertIsNone(summary)
                 self.assertEqual(len(records), 2)
+            finally:
+                db_engine.dispose()
+                api.app.state.db_engine = None
+                api.app.state.db_session_factory = None
+
+    def test_geospatial_coordinate_validation_analytics_and_legacy_db_compatibility(self):
+        # 1. Coordinate range and pair validation
+        self.assertEqual(api._parse_optional_coordinates(None, None), (None, None))
+        self.assertEqual(api._parse_optional_coordinates("  ", ""), (None, None))
+        lat, lon = api._parse_optional_coordinates("28.6139", "77.2090")
+        self.assertAlmostEqual(lat, 28.6139, places=4)
+        self.assertAlmostEqual(lon, 77.2090, places=4)
+
+        for bad_lat, bad_lon in [
+            ("28.6139", None),
+            (None, "77.2090"),
+            ("-90.1", "77.2"),
+            ("90.1", "77.2"),
+            ("28.6", "180.5"),
+            ("28.6", "-180.5"),
+            ("nan", "77.2"),
+            ("abc", "77.2"),
+        ]:
+            with self.assertRaises(HTTPException) as ctx:
+                api._parse_optional_coordinates(bad_lat, bad_lon)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+        # 2. Legacy inspections table without latitude/longitude stays compatible after init_db()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            legacy_db_path = tmp / "legacy.db"
+            legacy_engine = create_engine(f"sqlite:///{legacy_db_path.as_posix()}", future=True)
+            with legacy_engine.begin() as conn:
+                conn.execute(text(
+                    "CREATE TABLE inspections ("
+                    "id VARCHAR(64) PRIMARY KEY, created_at DATETIME NOT NULL, filename VARCHAR(255) NOT NULL, "
+                    "source_type VARCHAR(32) NOT NULL, original_image_path VARCHAR(512) NOT NULL, "
+                    "raw_annotated_image_path VARCHAR(512) NOT NULL, calibrated_image_path VARCHAR(512) NOT NULL, "
+                    "final_result_image_path VARCHAR(512) NOT NULL, quality_before FLOAT NOT NULL, "
+                    "quality_after FLOAT NOT NULL, quality_gain FLOAT NOT NULL, quality_status VARCHAR(32) NOT NULL, "
+                    "calibration_status VARCHAR(32) NOT NULL, calibration_applied BOOLEAN NOT NULL, "
+                    "calibration_reverted BOOLEAN NOT NULL, calibration_method VARCHAR(255) NOT NULL, "
+                    "calibration_operations JSON NOT NULL, stability_score FLOAT NOT NULL, defect_count INTEGER NOT NULL, "
+                    "raw_defect_count INTEGER NOT NULL, primary_defect_type VARCHAR(128) NOT NULL, "
+                    "top_confidence FLOAT NOT NULL, raw_top_confidence FLOAT NOT NULL, reliability_score FLOAT NOT NULL, "
+                    "reliability_status VARCHAR(32) NOT NULL, is_trustworthy BOOLEAN NOT NULL, "
+                    "reliability_components JSON NOT NULL, thi FLOAT NOT NULL, condition VARCHAR(32) NOT NULL, "
+                    "risk_level VARCHAR(32) NOT NULL, recommendation VARCHAR(255) NOT NULL, "
+                    "priority VARCHAR(32) NOT NULL, reason TEXT NOT NULL)"
+                ))
+            legacy_engine.dispose()
+
+            migrated_engine, migrated_factory = init_db(f"sqlite:///{legacy_db_path.as_posix()}")
+            try:
+                cols = {c["name"] for c in sa_inspect(migrated_engine).get_columns("inspections")}
+                self.assertIn("latitude", cols)
+                self.assertIn("longitude", cols)
+            finally:
+                migrated_engine.dispose()
+
+            # 3. Geospatial persistence + hotspot/high-risk analytics via API
+            ds_dir = tmp / "datasets"
+            uploads_dir = tmp / "uploads"
+            inspect_dir = tmp / "inspect"
+            ds_dir.mkdir()
+            uploads_dir.mkdir()
+            inspect_dir.mkdir()
+            (ds_dir / "geo_track.jpg").write_bytes(_jpeg_bytes())
+
+            db_engine, db_factory = init_db(f"sqlite:///{(tmp / 'geo.db').as_posix()}")
+            api.app.state.db_engine = db_engine
+            api.app.state.db_session_factory = db_factory
+            fake_req = SimpleNamespace(app=api.app, base_url="http://127.0.0.1:8000/")
+
+            gap_det = [
+                {
+                    "class_id": 0,
+                    "class_name": "railway-gap",
+                    "confidence": 0.85,
+                    "bbox_xyxy": [10.0, 10.0, 75.0, 75.0],
+                },
+                {
+                    "class_id": 0,
+                    "class_name": "railway-gap",
+                    "confidence": 0.78,
+                    "bbox_xyxy": [20.0, 20.0, 80.0, 80.0],
+                },
+            ]
+
+            try:
+                with patch.object(api, "DATASETS_DIR", ds_dir), \
+                     patch.object(api, "UPLOADS_DIR", uploads_dir), \
+                     patch.object(api, "LIVE_INSPECT_DIR", inspect_dir), \
+                     patch.object(api, "PUBLIC_BASE_URL", ""), \
+                     patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
+                     patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool):
+
+                    # A: High-risk geotagged dataset inspection near 28.6139, 77.2090 (2 defects -> hotspot)
+                    with patch.object(api, "get_cached_detector", return_value=_StubDetector(gap_det, gap_det)):
+                        res_hot = _run_coro_sync(
+                            api.inspect_image(
+                                request=fake_req,
+                                file=None,
+                                test_image="geo_track.jpg",
+                                latitude="28.6139",
+                                longitude="77.2090",
+                            )
+                        )
+                    self.assertAlmostEqual(res_hot["latitude"], 28.6139, places=4)
+                    self.assertAlmostEqual(res_hot["longitude"], 77.2090, places=4)
+
+                    # B: Low-risk geotagged upload far away (19.0760, 72.8777)
+                    with patch.object(api, "get_cached_detector", return_value=_StubDetector([], [])):
+                        up_ok = UploadFile(filename="clean_zone.jpg", file=io.BytesIO(_jpeg_bytes(color=(120, 120, 120))))
+                        res_low = _run_coro_sync(
+                            api.inspect_image(
+                                request=fake_req,
+                                file=up_ok,
+                                test_image=None,
+                                latitude="19.0760",
+                                longitude="72.8777",
+                            )
+                        )
+
+                    # C: Untagged inspection (must still succeed without GPS!)
+                    with patch.object(api, "get_cached_detector", return_value=_StubDetector([], [])):
+                        res_untagged = _run_coro_sync(
+                            api.inspect_image(request=fake_req, file=None, test_image="geo_track.jpg")
+                        )
+                    self.assertIsNone(res_untagged["latitude"])
+                    self.assertIsNone(res_untagged["longitude"])
+
+                    geo_all = _run_coro_sync(api.get_geospatial_inspections(request=fake_req))
+                    self.assertEqual(geo_all["total_inspections"], 3)
+                    self.assertEqual(geo_all["geotagged_count"], 2)
+                    self.assertEqual(geo_all["area_count"], 2)
+                    self.assertEqual(geo_all["hotspot_count"], 1)
+                    self.assertGreaterEqual(geo_all["high_risk_count"], 1)
+                    self.assertEqual(len(geo_all["markers"]), 2)
+                    self.assertEqual(geo_all["repeated_defect_hotspots"][0]["total_defects"], 2)
+
+                    # Filtering by defect_type works on geospatial endpoint
+                    geo_gap = _run_coro_sync(
+                        api.get_geospatial_inspections(request=fake_req, defect_type="railway-gap")
+                    )
+                    self.assertEqual(geo_gap["geotagged_count"], 1)
+                    self.assertEqual(geo_gap["markers"][0]["id"], res_hot["id"])
+
+                    # Stored detail preserves coordinates without calling detector
+                    with patch.object(api, "get_cached_detector", side_effect=AssertionError("Must not re-run YOLO")):
+                        saved_low = _run_coro_sync(api.get_inspection_detail(res_low["id"], fake_req))
+                    self.assertAlmostEqual(saved_low["latitude"], 19.0760, places=4)
+                    self.assertAlmostEqual(saved_low["longitude"], 72.8777, places=4)
             finally:
                 db_engine.dispose()
                 api.app.state.db_engine = None

@@ -37,9 +37,13 @@ export async function fetchTestImages() {
   }
 }
 
-export async function inspectImageFile(file) {
+export async function inspectImageFile(file, coords = null) {
   const formData = new FormData();
   formData.append("file", file);
+  if (coords?.latitude !== null && coords?.latitude !== undefined && coords?.latitude !== "") {
+    formData.append("latitude", String(coords.latitude));
+    formData.append("longitude", String(coords.longitude));
+  }
 
   const res = await fetch(`${API_BASE}/api/inspect`, {
     method: "POST",
@@ -54,9 +58,13 @@ export async function inspectImageFile(file) {
   return await res.json();
 }
 
-export async function inspectTestImage(filename) {
+export async function inspectTestImage(filename, coords = null) {
   const formData = new FormData();
   formData.append("test_image", filename);
+  if (coords?.latitude !== null && coords?.latitude !== undefined && coords?.latitude !== "") {
+    formData.append("latitude", String(coords.latitude));
+    formData.append("longitude", String(coords.longitude));
+  }
 
   const res = await fetch(`${API_BASE}/api/inspect`, {
     method: "POST",
@@ -68,6 +76,32 @@ export async function inspectTestImage(filename) {
     throw new Error(errJson.detail || `Server error (${res.status}) during inspection.`);
   }
 
+  return await res.json();
+}
+
+export async function fetchGeospatialInspections({
+  condition,
+  risk_level,
+  source_type,
+  defect_type,
+  date_from,
+  date_to,
+  limit = 200,
+} = {}) {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (condition && condition !== "ALL") params.set("condition", condition);
+  if (risk_level && risk_level !== "ALL") params.set("risk_level", risk_level);
+  if (source_type && source_type !== "ALL") params.set("source_type", source_type);
+  if (defect_type && defect_type !== "ALL") params.set("defect_type", defect_type);
+  if (date_from) params.set("date_from", date_from);
+  if (date_to) params.set("date_to", date_to);
+
+  const res = await fetch(`${API_BASE}/api/inspections/geospatial?${params.toString()}`);
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => ({ detail: "Failed to fetch geospatial inspections." }));
+    throw new Error(errJson.detail || `Server error (${res.status}) fetching geospatial data.`);
+  }
   return await res.json();
 }
 
@@ -80,6 +114,7 @@ export async function fetchInspections({
   defect_type,
   date_from,
   date_to,
+  has_location,
   include_summary = true,
 } = {}) {
   const params = new URLSearchParams();
@@ -93,6 +128,11 @@ export async function fetchInspections({
   if (defect_type && defect_type !== "ALL") params.set("defect_type", defect_type);
   if (date_from) params.set("date_from", date_from);
   if (date_to) params.set("date_to", date_to);
+  if (has_location === true || has_location === "true" || has_location === "GEOTAGGED") {
+    params.set("has_location", "true");
+  } else if (has_location === false || has_location === "false" || has_location === "UNTAGGED") {
+    params.set("has_location", "false");
+  }
 
   const res = await fetch(`${API_BASE}/api/inspections?${params.toString()}`);
   if (!res.ok) {

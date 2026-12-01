@@ -9,9 +9,11 @@ import ReliabilityPanel from "./components/ReliabilityPanel";
 import DecisionSupportPanel from "./components/DecisionSupportPanel";
 import BatchOverview from "./components/BatchOverview";
 import InspectionHistoryTable from "./components/InspectionHistoryTable";
+import RailwayMapSection from "./components/RailwayMapSection";
 import Footer from "./components/Footer";
 
 import {
+  fetchGeospatialInspections,
   fetchHealth,
   fetchInspectionById,
   fetchInspections,
@@ -27,6 +29,13 @@ const INITIAL_HISTORY_FILTERS = {
   risk_level: "ALL",
   source_type: "ALL",
   defect_type: "ALL",
+  has_location: "ALL",
+  date_from: "",
+  date_to: "",
+};
+const INITIAL_GEO_FILTERS = {
+  risk_level: "ALL",
+  defect_type: "ALL",
   date_from: "",
   date_to: "",
 };
@@ -37,6 +46,7 @@ function hasActiveHistoryFilter(filters) {
     filters.risk_level !== "ALL" ||
     filters.source_type !== "ALL" ||
     filters.defect_type !== "ALL" ||
+    filters.has_location !== "ALL" ||
     Boolean(filters.date_from) ||
     Boolean(filters.date_to)
   );
@@ -83,7 +93,7 @@ function buildSummaryEntry(result) {
 }
 
 function App() {
-  const [activeMode, setActiveMode] = useState("LIVE"); // 'LIVE' | 'HISTORY'
+  const [activeMode, setActiveMode] = useState("LIVE"); // 'LIVE' | 'MAP' | 'HISTORY'
   const [selectedInspection, setSelectedInspection] = useState(null);
   const [testImages, setTestImages] = useState([]);
 
@@ -91,6 +101,7 @@ function App() {
   const [isInspecting, setIsInspecting] = useState(false);
   const [activeStageIndex, setActiveStageIndex] = useState(8);
   const [uploadError, setUploadError] = useState(null);
+  const [geoCoords, setGeoCoords] = useState({ latitude: "", longitude: "" });
 
   const [historyItems, setHistoryItems] = useState([]);
   const [historyTotal, setHistoryTotal] = useState(0);
@@ -99,8 +110,51 @@ function App() {
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
   const [historyFilters, setHistoryFilters] = useState(INITIAL_HISTORY_FILTERS);
 
+  const [geoData, setGeoData] = useState(null);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoFilters, setGeoFilters] = useState(INITIAL_GEO_FILTERS);
+
   const detailCacheRef = useRef(new Map());
   const filtersRef = useRef(INITIAL_HISTORY_FILTERS);
+  const geoFiltersRef = useRef(INITIAL_GEO_FILTERS);
+  const geoCoordsRef = useRef({ latitude: "", longitude: "" });
+
+  const handleGeoCoordsChange = useCallback((nextCoords) => {
+    geoCoordsRef.current = nextCoords;
+    setGeoCoords(nextCoords);
+  }, []);
+
+  const validateOptionalCoords = useCallback(() => {
+    const rawLat = String(geoCoordsRef.current.latitude ?? "").trim();
+    const rawLon = String(geoCoordsRef.current.longitude ?? "").trim();
+    if (!rawLat && !rawLon) return { valid: true, coords: null };
+    if (Boolean(rawLat) !== Boolean(rawLon)) {
+      return { valid: false, error: "Provide both latitude and longitude, or leave both empty." };
+    }
+    const lat = Number(rawLat);
+    const lon = Number(rawLon);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return { valid: false, error: "Latitude must be a valid number between -90 and 90." };
+    }
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) {
+      return { valid: false, error: "Longitude must be a valid number between -180 and 180." };
+    }
+    return { valid: true, coords: { latitude: lat, longitude: lon } };
+  }, []);
+
+  const loadGeospatialData = useCallback(async (filters = geoFiltersRef.current) => {
+    setGeoLoading(true);
+    try {
+      const resp = await fetchGeospatialInspections(filters);
+      setGeoData(resp);
+      return resp;
+    } catch (err) {
+      console.error("Failed to fetch geospatial inspections:", err);
+      return null;
+    } finally {
+      setGeoLoading(false);
+    }
+  }, []);
 
   const loadHistoryPage = useCallback(async ({ offset = 0, append = false, filters = filtersRef.current } = {}) => {
     if (append) {
@@ -166,11 +220,20 @@ function App() {
     const summaryEntry = buildSummaryEntry(liveResult);
     setHistoryItems((prev) => [summaryEntry, ...prev.filter((row) => row.id !== liveResult.id)]);
     setHistoryTotal((prev) => prev + 1);
-  }, [loadHistoryPage]);
+    if (liveResult.latitude != null && liveResult.longitude != null) {
+      loadGeospatialData(geoFiltersRef.current);
+    }
+  }, [loadGeospatialData, loadHistoryPage]);
 
   // Run inspection for uploaded custom image file
   const handleRunLiveInspection = useCallback(async (file) => {
     if (!file) return;
+
+    const coordCheck = validateOptionalCoords();
+    if (!coordCheck.valid) {
+      setUploadError(coordCheck.error);
+      return;
+    }
 
     setUploadError(null);
     setIsInspecting(true);
@@ -181,7 +244,7 @@ function App() {
     }, 450);
 
     try {
-      const liveResult = await inspectImageFile(file);
+      const liveResult = await inspectImageFile(file, coordCheck.coords);
 
       clearInterval(stageTimer);
       setActiveStageIndex(8);
@@ -196,11 +259,17 @@ function App() {
       setIsInspecting(false);
       setUploadError(err.message || "Failed to execute Python inspection pipeline.");
     }
-  }, [recordCompletedInspection]);
+  }, [recordCompletedInspection, validateOptionalCoords]);
 
   // Run inspection for dataset image by filename
   const runInspectionForDatasetImage = useCallback(async (filename) => {
     if (!filename) return;
+
+    const coordCheck = validateOptionalCoords();
+    if (!coordCheck.valid) {
+      setUploadError(coordCheck.error);
+      return;
+    }
 
     setUploadError(null);
     setIsInspecting(true);
@@ -211,7 +280,7 @@ function App() {
     }, 400);
 
     try {
-      const liveResult = await inspectTestImage(filename);
+      const liveResult = await inspectTestImage(filename, coordCheck.coords);
 
       clearInterval(stageTimer);
       setActiveStageIndex(8);
@@ -226,7 +295,7 @@ function App() {
       setIsInspecting(false);
       setUploadError(err.message || `Failed to process dataset image '${filename}'.`);
     }
-  }, [recordCompletedInspection]);
+  }, [recordCompletedInspection, validateOptionalCoords]);
 
   // Open an existing inspection directly from stored DB results (never re-runs YOLO)
   const handleSelectHistoricalInspection = useCallback(async (item, switchToLive = false) => {
@@ -272,6 +341,14 @@ function App() {
     }
   }, [backendOnline, loadHistoryPage]);
 
+  const handleGeoFilterChange = useCallback((nextFilters) => {
+    geoFiltersRef.current = nextFilters;
+    setGeoFilters(nextFilters);
+    if (backendOnline) {
+      loadGeospatialData(nextFilters);
+    }
+  }, [backendOnline, loadGeospatialData]);
+
   const handleLoadMoreHistory = useCallback(() => {
     if (historyLoadingMore || historyItems.length >= historyTotal) return;
     loadHistoryPage({
@@ -294,6 +371,7 @@ function App() {
         const [imagesList, historyResp] = await Promise.all([
           fetchTestImages(),
           loadHistoryPage({ offset: 0, append: false, filters: INITIAL_HISTORY_FILTERS }),
+          loadGeospatialData(INITIAL_GEO_FILTERS),
         ]);
         if (!mounted) return;
         setTestImages(imagesList);
@@ -326,7 +404,7 @@ function App() {
       mounted = false;
       clearInterval(interval);
     };
-  }, [loadHistoryPage, runInspectionForDatasetImage]);
+  }, [loadGeospatialData, loadHistoryPage, runInspectionForDatasetImage]);
 
   return (
     <div className="app-container">
@@ -348,6 +426,8 @@ function App() {
               testImages={testImages}
               uploadError={uploadError}
               activeInspection={selectedInspection}
+              geoCoords={geoCoords}
+              onGeoCoordsChange={handleGeoCoordsChange}
             />
 
             {/* 2. Compact 9-Stage Visual Pipeline */}
@@ -387,6 +467,17 @@ function App() {
               backendOnline={backendOnline}
             />
           </>
+        ) : activeMode === "MAP" ? (
+          /* GEOSPATIAL GIS MAP MODE */
+          <RailwayMapSection
+            geoData={geoData}
+            loading={geoLoading}
+            filters={geoFilters}
+            onFilterChange={handleGeoFilterChange}
+            onSelectInspection={handleSelectHistoricalInspection}
+            activeInspectionId={selectedInspection?.id}
+            backendOnline={backendOnline}
+          />
         ) : (
           /* HISTORY MODE */
           <>
