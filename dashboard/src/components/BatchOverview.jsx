@@ -1,20 +1,48 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { 
   PieChart, Pie, Cell, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from 'recharts';
 import { riskDistribution, conditionDistribution } from '../data/inspectionData';
 import Tooltip from './Tooltip';
 
-export default function BatchOverview() {
+const CONDITION_ORDER = ['EXCELLENT', 'GOOD', 'MODERATE', 'POOR', 'CRITICAL'];
+const RISK_ORDER = [
+  { key: 'LOW', color: '#00f090' },
+  { key: 'MEDIUM', color: '#f59e0b' },
+  { key: 'HIGH', color: '#ff3b5c' },
+  { key: 'CRITICAL', color: '#dc2626' },
+];
+
+export default function BatchOverview({ summary = null, totalCount = 0, backendOnline = false }) {
+  const useLiveStats = Boolean(backendOnline && summary && totalCount > 0);
+
+  const activeConditionData = useMemo(() => {
+    if (!useLiveStats) return conditionDistribution;
+    const counts = summary.condition_counts || {};
+    return CONDITION_ORDER
+      .map((name) => ({ name, value: Number(counts[name] || 0) }))
+      .filter((entry) => entry.value > 0 || entry.name === 'GOOD' || entry.name === 'CRITICAL');
+  }, [useLiveStats, summary]);
+
+  const activeRiskData = useMemo(() => {
+    if (!useLiveStats) return riskDistribution;
+    const counts = summary.risk_counts || {};
+    return RISK_ORDER
+      .map(({ key, color }) => ({ name: key, value: Number(counts[key] || 0), color }))
+      .filter((entry) => entry.value > 0);
+  }, [useLiveStats, summary]);
+
   return (
     <div className="panel visual-batch-analytics-panel">
       <div className="panel-micro-title flex-between">
         <span className="flex-center-gap">
           BATCH INSPECTION ANALYTICS
-          <Tooltip text="Aggregate statistical distribution across the 85-image inspection dataset." />
+          <Tooltip text={useLiveStats
+            ? `Aggregate statistical distribution across ${totalCount} persisted inspections.`
+            : "Aggregate statistical distribution across the 85-image inspection dataset."} />
         </span>
         <span className="analytics-dataset-tag font-mono">
-          DATASET: 85 FRAMES
+          {useLiveStats ? `PERSISTED: ${totalCount} RUNS` : 'DATASET: 85 FRAMES'}
         </span>
       </div>
 
@@ -24,7 +52,7 @@ export default function BatchOverview() {
           <span className="chart-card-title">TRACK CONDITION DISTRIBUTION</span>
           <div className="chart-container">
             <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={conditionDistribution}>
+              <BarChart data={activeConditionData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#182232" />
                 <XAxis dataKey="name" stroke="#6b7280" tick={{ fontSize: 10 }} />
                 <YAxis stroke="#6b7280" tick={{ fontSize: 10 }} />
@@ -42,7 +70,7 @@ export default function BatchOverview() {
             <ResponsiveContainer width="100%" height={180}>
               <PieChart>
                 <Pie
-                  data={riskDistribution}
+                  data={activeRiskData}
                   cx="50%"
                   cy="50%"
                   innerRadius={45}
@@ -50,7 +78,7 @@ export default function BatchOverview() {
                   paddingAngle={4}
                   dataKey="value"
                 >
-                  {riskDistribution.map((entry, index) => (
+                  {activeRiskData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
@@ -59,7 +87,7 @@ export default function BatchOverview() {
             </ResponsiveContainer>
 
             <div className="compact-pie-legend">
-              {riskDistribution.map((item, idx) => (
+              {activeRiskData.map((item, idx) => (
                 <div key={idx} className="legend-item">
                   <span className="legend-dot" style={{ backgroundColor: item.color }}></span>
                   <span className="legend-label">{item.name}</span>

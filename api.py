@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 import re
@@ -6,8 +7,9 @@ import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -136,6 +138,93 @@ def _save_and_validate_upload(upload: UploadFile, dest_path: Path) -> None:
         dest_path.unlink(missing_ok=True)
         logger.exception("Unexpected error saving upload %s", dest_path.name)
         raise HTTPException(status_code=500, detail="Failed to process uploaded image.")
+
+
+def _save_deduplicated_upload(
+    upload: UploadFile,
+    dest_dir: Path,
+    file_ext: str,
+) -> tuple[Path, bool]:
+    """
+    Streams an uploaded image to a staging path while validating size, PIL format, and SHA-256.
+    Reuses an existing file in dest_dir when identical bytes were already uploaded.
+    Returns (resolved_path, was_newly_created).
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    staging_path = dest_dir / f".staging_{uuid.uuid4().hex}{file_ext}"
+    hasher = hashlib.sha256()
+    total_bytes = 0
+
+    try:
+        with open(staging_path, "wb") as buffer:
+            while True:
+                chunk = upload.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Uploaded image exceeds maximum allowed size of {MAX_UPLOAD_MB} MB.",
+                    )
+                hasher.update(chunk)
+                buffer.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+        with Image.open(staging_path) as img:
+            img_format = (img.format or "").upper()
+            img.verify()
+        if img_format not in ALLOWED_PIL_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is not a valid JPEG or PNG image.",
+            )
+
+        dedup_path = dest_dir / f"upload_{hasher.hexdigest()[:16]}{file_ext}"
+        if dedup_path.exists():
+            staging_path.unlink(missing_ok=True)
+            return dedup_path, False
+
+        os.replace(staging_path, dedup_path)
+        return dedup_path, True
+    except HTTPException:
+        staging_path.unlink(missing_ok=True)
+        raise
+    except (UnidentifiedImageError, OSError):
+        staging_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is corrupted or not a valid JPEG/PNG image.",
+        )
+    except Exception:
+        staging_path.unlink(missing_ok=True)
+        logger.exception("Unexpected error saving deduplicated upload")
+        raise HTTPException(status_code=500, detail="Failed to process uploaded image.")
+
+
+def _parse_date_filter(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
+    """Parses YYYY-MM-DD or ISO-8601 timestamps into UTC-aware datetimes."""
+    if value is None or not value.strip():
+        return None
+    raw = value.strip()
+    try:
+        if len(raw) == 10 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+            parsed_date = datetime.strptime(raw, "%Y-%m-%d").date()
+            boundary = dt_time.max if end_of_day else dt_time.min
+            return datetime.combine(parsed_date, boundary, tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid date filter '{raw}'. Expected YYYY-MM-DD or ISO-8601 format.",
+        )
 
 
 def _format_defects(detections: list) -> list:
@@ -269,6 +358,8 @@ async def inspect_image(
     and decision support pipeline, returning real inspection results.
     """
     upload_file_path = None
+    created_upload_file = False
+    original_rel_path = ""
     original_filename = "test_image.jpg"
     source_type = "upload"
 
@@ -282,25 +373,21 @@ async def inspect_image(
                     detail=f"Invalid file type '{file_ext}'. Allowed formats: JPG, JPEG, PNG."
                 )
 
-            sanitized_name = _sanitize_filename(file.filename, fallback_ext=file_ext)
-            original_filename = Path(file.filename).name
-            safe_filename = f"upload_{int(time.time())}_{uuid.uuid4().hex[:6]}_{sanitized_name}"
-            upload_file_path = UPLOADS_DIR / safe_filename
-
-            await run_in_threadpool(_save_and_validate_upload, file, upload_file_path)
+            original_filename = _sanitize_filename(file.filename, fallback_ext=file_ext)
+            upload_file_path, created_upload_file = await run_in_threadpool(
+                _save_deduplicated_upload,
+                file,
+                UPLOADS_DIR,
+                file_ext,
+            )
+            original_rel_path = f"/outputs/live_uploads/{upload_file_path.name}"
 
         elif test_image:
             source_type = "dataset"
             target_path = _resolve_dataset_image(test_image)
             original_filename = target_path.name
-            safe_filename = f"dataset_{int(time.time())}_{uuid.uuid4().hex[:6]}_{target_path.name}"
-            upload_file_path = UPLOADS_DIR / safe_filename
-            try:
-                shutil.copyfile(target_path, upload_file_path)
-            except OSError:
-                upload_file_path.unlink(missing_ok=True)
-                logger.exception("Failed to copy dataset image %s", target_path.name)
-                raise HTTPException(status_code=500, detail="Failed to prepare dataset image.")
+            upload_file_path = target_path
+            original_rel_path = f"/datasets/railway_dataset/test/images/{target_path.name}"
         else:
             raise HTTPException(
                 status_code=400,
@@ -330,7 +417,7 @@ async def inspect_image(
         raise
     except ValueError as e:
         shutil.rmtree(run_output_dir, ignore_errors=True)
-        if upload_file_path is not None:
+        if created_upload_file and upload_file_path is not None:
             upload_file_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
@@ -379,7 +466,7 @@ async def inspect_image(
     formatted_raw_defects = _format_defects(raw_detections)
 
     relative_paths = {
-        "original": f"/outputs/live_uploads/{upload_file_path.name}",
+        "original": original_rel_path,
         "raw_annotated": f"/outputs/live_inspection/{run_id}/raw_inspection_result.jpg",
         "calibrated": f"/outputs/live_inspection/{run_id}/calibrated_image.jpg",
         "annotated": f"/outputs/live_inspection/{run_id}/final_inspection_result.jpg",
@@ -489,14 +576,23 @@ async def inspect_image(
 @app.get("/api/inspections")
 async def get_inspections(
     request: Request,
-    limit: int = Query(20, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-    condition: Optional[str] = Query(None),
-    risk_level: Optional[str] = Query(None),
-    source_type: Optional[str] = Query(None),
-    trustworthy: Optional[bool] = Query(None),
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    condition: Annotated[Optional[str], Query()] = None,
+    risk_level: Annotated[Optional[str], Query()] = None,
+    source_type: Annotated[Optional[str], Query()] = None,
+    trustworthy: Annotated[Optional[bool], Query()] = None,
+    defect_type: Annotated[Optional[str], Query()] = None,
+    date_from: Annotated[Optional[str], Query()] = None,
+    date_to: Annotated[Optional[str], Query()] = None,
+    include_summary: Annotated[bool, Query()] = True,
 ):
-    """Returns paginated persisted inspection history ordered newest-first."""
+    """Returns paginated persisted inspection summaries ordered newest-first."""
+    parsed_from = _parse_date_filter(date_from, end_of_day=False)
+    parsed_to = _parse_date_filter(date_to, end_of_day=True)
+    if parsed_from is not None and parsed_to is not None and parsed_from > parsed_to:
+        raise HTTPException(status_code=400, detail="date_from cannot be later than date_to.")
+
     try:
         session_factory = get_db_session_factory(request.app)
         records, total, summary = await run_in_threadpool(
@@ -508,19 +604,27 @@ async def get_inspections(
             risk_level=risk_level,
             source_type=source_type,
             trustworthy=trustworthy,
+            defect_type=defect_type,
+            date_from=parsed_from,
+            date_to=parsed_to,
+            include_summary=include_summary,
         )
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Failed to list inspection history")
         raise HTTPException(status_code=500, detail="Failed to retrieve inspection history.")
 
     base_url = resolve_base_url(request)
-    return {
+    payload = {
         "total": total,
         "limit": limit,
         "offset": offset,
-        "summary": summary,
         "inspections": [serialize_inspection_summary(r, base_url) for r in records],
     }
+    if summary is not None:
+        payload["summary"] = summary
+    return payload
 
 
 @app.get("/api/inspections/{inspection_id}")

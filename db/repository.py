@@ -1,11 +1,45 @@
 """Repository helpers for persisting and querying inspection history."""
 
+from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload, sessionmaker
+from sqlalchemy import exists, func, select
+from sqlalchemy.orm import load_only, selectinload, sessionmaker
 
 from .models import DefectDetection, Inspection
+
+# Scalar-only column projection for fast paginated inspection summaries.
+SUMMARY_COLUMNS = (
+    Inspection.id,
+    Inspection.created_at,
+    Inspection.filename,
+    Inspection.source_type,
+    Inspection.original_image_path,
+    Inspection.raw_annotated_image_path,
+    Inspection.calibrated_image_path,
+    Inspection.final_result_image_path,
+    Inspection.quality_before,
+    Inspection.quality_after,
+    Inspection.quality_gain,
+    Inspection.calibration_status,
+    Inspection.calibration_applied,
+    Inspection.calibration_reverted,
+    Inspection.stability_score,
+    Inspection.defect_count,
+    Inspection.raw_defect_count,
+    Inspection.primary_defect_type,
+    Inspection.top_confidence,
+    Inspection.reliability_score,
+    Inspection.reliability_status,
+    Inspection.is_trustworthy,
+    Inspection.thi,
+    Inspection.condition,
+    Inspection.risk_level,
+    Inspection.recommendation,
+    Inspection.priority,
+    Inspection.latitude,
+    Inspection.longitude,
+)
 
 
 def _build_defect_rows(inspection_id: str, stage: str, defects: list) -> list[DefectDetection]:
@@ -108,11 +142,15 @@ def list_inspections(
     risk_level: Optional[str] = None,
     source_type: Optional[str] = None,
     trustworthy: Optional[bool] = None,
-) -> tuple[list[Inspection], int, dict]:
-    """Queries paginated inspection records ordered newest-first plus aggregate summary counts."""
+    defect_type: Optional[str] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    include_summary: bool = True,
+) -> tuple[list[Inspection], int, Optional[dict]]:
+    """Queries lightweight paginated inspection summaries ordered newest-first."""
     session = session_factory()
     try:
-        stmt = select(Inspection).options(selectinload(Inspection.detections))
+        stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
         count_stmt = select(func.count(Inspection.id))
 
         filters = []
@@ -124,6 +162,25 @@ def list_inspections(
             filters.append(Inspection.source_type == source_type.strip().lower())
         if trustworthy is not None:
             filters.append(Inspection.is_trustworthy == trustworthy)
+        if defect_type:
+            cleaned_defect = defect_type.strip().lower()
+            if cleaned_defect == "none":
+                filters.append(Inspection.defect_count == 0)
+            else:
+                filters.append(
+                    (func.lower(Inspection.primary_defect_type) == cleaned_defect)
+                    | exists(
+                        select(DefectDetection.id).where(
+                            DefectDetection.inspection_id == Inspection.id,
+                            DefectDetection.stage == "calibrated",
+                            func.lower(DefectDetection.class_name) == cleaned_defect,
+                        )
+                    )
+                )
+        if date_from is not None:
+            filters.append(Inspection.created_at >= date_from)
+        if date_to is not None:
+            filters.append(Inspection.created_at <= date_to)
 
         for flt in filters:
             stmt = stmt.where(flt)
@@ -138,16 +195,18 @@ def list_inspections(
             ).all()
         )
 
-        cond_rows = session.execute(
-            select(Inspection.condition, func.count(Inspection.id)).group_by(Inspection.condition)
-        ).all()
-        risk_rows = session.execute(
-            select(Inspection.risk_level, func.count(Inspection.id)).group_by(Inspection.risk_level)
-        ).all()
-        summary = {
-            "condition_counts": {k: int(v) for k, v in cond_rows},
-            "risk_counts": {k: int(v) for k, v in risk_rows},
-        }
+        summary = None
+        if include_summary:
+            cond_rows = session.execute(
+                select(Inspection.condition, func.count(Inspection.id)).group_by(Inspection.condition)
+            ).all()
+            risk_rows = session.execute(
+                select(Inspection.risk_level, func.count(Inspection.id)).group_by(Inspection.risk_level)
+            ).all()
+            summary = {
+                "condition_counts": {k: int(v) for k, v in cond_rows},
+                "risk_counts": {k: int(v) for k, v in risk_rows},
+            }
         return records, total, summary
     finally:
         session.close()
@@ -192,12 +251,13 @@ def _resolve_url(base_url: str, rel_path: str) -> str:
 
 
 def serialize_inspection_summary(record: Inspection, base_url: str) -> dict:
-    """Serializes a persisted Inspection for paginated list responses."""
-    cal_defects = _serialize_defects_for_stage(record.detections, "calibrated")
+    """Serializes a lightweight persisted Inspection without lazy-loading detections."""
     original_url = _resolve_url(base_url, record.original_image_path)
     raw_annotated_url = _resolve_url(base_url, record.raw_annotated_image_path)
     calibrated_url = _resolve_url(base_url, record.calibrated_image_path)
     annotated_url = _resolve_url(base_url, record.final_result_image_path)
+    primary = record.primary_defect_type or "None"
+    defect_classes = [primary] if primary != "None" and record.defect_count > 0 else []
 
     return {
         "id": record.id,
@@ -216,8 +276,8 @@ def serialize_inspection_summary(record: Inspection, base_url: str) -> dict:
         "stability_pct": round(record.stability_score * 100, 1),
         "defects": record.defect_count,
         "raw_defects": record.raw_defect_count,
-        "defect_type": record.primary_defect_type,
-        "defect_classes": sorted({d["class"] for d in cal_defects}),
+        "defect_type": primary,
+        "defect_classes": defect_classes,
         "confidence": record.top_confidence,
         "reliability": record.reliability_score,
         "reliability_status": record.reliability_status,

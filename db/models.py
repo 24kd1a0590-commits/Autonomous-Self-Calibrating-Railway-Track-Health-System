@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -19,6 +19,14 @@ class Inspection(Base):
     """Persisted railway track inspection run metadata, quality, calibration, and assessment."""
 
     __tablename__ = "inspections"
+    __table_args__ = (
+        Index("ix_inspections_created_id", "created_at", "id"),
+        Index("ix_inspections_risk_created", "risk_level", "created_at"),
+        Index("ix_inspections_cond_created", "condition", "created_at"),
+        Index("ix_inspections_source_created", "source_type", "created_at"),
+        Index("ix_inspections_defect_created", "primary_defect_type", "created_at"),
+        Index("ix_inspections_filename", "filename"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -83,6 +91,10 @@ class DefectDetection(Base):
     """Individual defect detection belonging to an inspection stage ('raw' or 'calibrated')."""
 
     __tablename__ = "defect_detections"
+    __table_args__ = (
+        Index("ix_defects_insp_stage", "inspection_id", "stage"),
+        Index("ix_defects_class_stage_insp", "class_name", "stage", "inspection_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     inspection_id: Mapped[str] = mapped_column(

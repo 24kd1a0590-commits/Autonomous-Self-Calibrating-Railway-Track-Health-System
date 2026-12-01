@@ -6,6 +6,7 @@ models, paginated retrieval APIs, and database failure resilience.
 import io
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,11 +14,11 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import inspect as sa_inspect, select
 from starlette.datastructures import UploadFile
 
 import api
-from db import DefectDetection, Inspection, init_db, save_inspection_record
+from db import DefectDetection, Inspection, init_db, list_inspections, save_inspection_record
 
 
 def _run_coro_sync(coro):
@@ -203,8 +204,40 @@ class TestDatabasePersistence(unittest.TestCase):
                     self.assertEqual(only_upload["total"], 1)
                     self.assertEqual(only_upload["inspections"][0]["id"], res_upload["id"])
 
-                    # 5. GET /api/inspections/{id}
-                    detail = _run_coro_sync(api.get_inspection_detail(res_upload["id"], fake_req))
+                    # Filter by defect_type, include_summary=False, and verify dataset URL avoids duplicate copy
+                    self.assertEqual(
+                        res_dataset["image_urls"]["original"],
+                        "http://127.0.0.1:8000/datasets/railway_dataset/test/images/dataset_track.jpg",
+                    )
+                    self.assertEqual(len(list(uploads_dir.iterdir())), 1)
+
+                    only_gap = _run_coro_sync(
+                        api.get_inspections(
+                            request=fake_req,
+                            limit=10,
+                            offset=0,
+                            defect_type="railway-gap",
+                            include_summary=False,
+                        )
+                    )
+                    self.assertEqual(only_gap["total"], 1)
+                    self.assertEqual(only_gap["inspections"][0]["id"], res_upload["id"])
+                    self.assertNotIn("summary", only_gap)
+
+                    no_defects = _run_coro_sync(
+                        api.get_inspections(
+                            request=fake_req,
+                            limit=10,
+                            offset=0,
+                            defect_type="none",
+                        )
+                    )
+                    self.assertEqual(no_defects["total"], 1)
+                    self.assertEqual(no_defects["inspections"][0]["id"], res_dataset["id"])
+
+                    # 5. GET /api/inspections/{id} retrieves stored result without invoking YOLO detector
+                    with patch.object(api, "get_cached_detector", side_effect=AssertionError("Detector must not run")):
+                        detail = _run_coro_sync(api.get_inspection_detail(res_upload["id"], fake_req))
                     self.assertEqual(detail["id"], res_upload["id"])
                     self.assertEqual(detail["raw_detection"]["defect_count"], 1)
                     self.assertEqual(detail["detection"]["defect_count"], 2)
@@ -320,6 +353,83 @@ class TestDatabasePersistence(unittest.TestCase):
                     session.close()
             finally:
                 engine.dispose()
+
+    def test_database_indexes_date_filters_and_upload_deduplication(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            uploads_dir = tmp / "uploads"
+            inspect_dir = tmp / "inspect"
+            uploads_dir.mkdir()
+            inspect_dir.mkdir()
+
+            db_engine, db_factory = init_db(f"sqlite:///{(tmp / 'opt.db').as_posix()}")
+            try:
+                inspector = sa_inspect(db_engine)
+                insp_indexes = {idx["name"] for idx in inspector.get_indexes("inspections")}
+                defect_indexes = {idx["name"] for idx in inspector.get_indexes("defect_detections")}
+                self.assertIn("ix_inspections_created_id", insp_indexes)
+                self.assertIn("ix_inspections_risk_created", insp_indexes)
+                self.assertIn("ix_inspections_defect_created", insp_indexes)
+                self.assertIn("ix_defects_insp_stage", defect_indexes)
+
+                # Identical custom upload bytes should store only ONE file in uploads_dir
+                img_bytes = _jpeg_bytes(color=(70, 70, 70))
+                api.app.state.db_engine = db_engine
+                api.app.state.db_session_factory = db_factory
+                fake_req = SimpleNamespace(app=api.app, base_url="http://127.0.0.1:8000/")
+
+                with patch.object(api, "get_cached_detector", return_value=_StubDetector([], [])), \
+                     patch.object(api, "UPLOADS_DIR", uploads_dir), \
+                     patch.object(api, "LIVE_INSPECT_DIR", inspect_dir), \
+                     patch.object(api, "PUBLIC_BASE_URL", ""), \
+                     patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
+                     patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool):
+                    up1 = UploadFile(filename="dup1.jpg", file=io.BytesIO(img_bytes))
+                    up2 = UploadFile(filename="dup2.jpg", file=io.BytesIO(img_bytes))
+                    res1 = _run_coro_sync(api.inspect_image(request=fake_req, file=up1, test_image=None))
+                    res2 = _run_coro_sync(api.inspect_image(request=fake_req, file=up2, test_image=None))
+
+                    self.assertEqual(len(list(uploads_dir.iterdir())), 1)
+                    self.assertEqual(res1["image_urls"]["original"], res2["image_urls"]["original"])
+
+                    # Date filtering & lightweight summary (no detections loaded)
+                    now_utc = datetime.now(timezone.utc)
+                    yesterday = (now_utc - timedelta(days=1)).strftime("%Y-%m-%d")
+                    today = now_utc.strftime("%Y-%m-%d")
+
+                    out_past = _run_coro_sync(
+                        api.get_inspections(
+                            request=fake_req,
+                            date_from=yesterday,
+                            date_to=yesterday,
+                        )
+                    )
+                    self.assertEqual(out_past["total"], 0)
+
+                    out_today = _run_coro_sync(
+                        api.get_inspections(
+                            request=fake_req,
+                            date_from=today,
+                            date_to=today,
+                            include_summary=False,
+                        )
+                    )
+                    self.assertEqual(out_today["total"], 2)
+                    self.assertNotIn("summary", out_today)
+
+                    # Invalid date range raises 400
+                    with self.assertRaises(HTTPException):
+                        _run_coro_sync(
+                            api.get_inspections(request=fake_req, date_from=today, date_to=yesterday)
+                        )
+
+                records, _, summary = list_inspections(db_factory, include_summary=False)
+                self.assertIsNone(summary)
+                self.assertEqual(len(records), 2)
+            finally:
+                db_engine.dispose()
+                api.app.state.db_engine = None
+                api.app.state.db_session_factory = None
 
 
 if __name__ == "__main__":

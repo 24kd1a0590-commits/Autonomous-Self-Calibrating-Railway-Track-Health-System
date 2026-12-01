@@ -45,7 +45,10 @@ def create_engine_for_url(database_url: Optional[str] = None) -> Engine:
         def _set_sqlite_pragmas(dbapi_connection, _connection_record):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
             cursor.execute("PRAGMA foreign_keys=ON;")
+            cursor.execute("PRAGMA temp_store=MEMORY;")
+            cursor.execute("PRAGMA cache_size=-8000;")
             cursor.close()
 
     return engine
@@ -57,7 +60,11 @@ def create_session_factory(engine: Engine) -> sessionmaker:
 
 
 def init_db(database_url: Optional[str] = None, engine: Optional[Engine] = None) -> tuple[Engine, sessionmaker]:
-    """Initializes database engine, creates tables if missing, and returns (engine, session_factory)."""
+    """Initializes database engine, creates tables/indexes if missing, and returns (engine, session_factory)."""
     target_engine = engine if engine is not None else create_engine_for_url(database_url)
     Base.metadata.create_all(bind=target_engine)
+    # Ensure newly declared indexes are also created on pre-existing database tables.
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(bind=target_engine, checkfirst=True)
     return target_engine, create_session_factory(target_engine)
