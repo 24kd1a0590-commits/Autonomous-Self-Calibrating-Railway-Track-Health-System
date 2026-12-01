@@ -83,10 +83,12 @@ class AdaptiveCalibrator:
         # 2. Dynamic, Continuous Parameter Selection
 
         # Dynamic Brightness Correction
+        brightness_darkened = False
         if scores["brightness_score"] < 70.0:
             target_mean = 128.0
             current_img = self.enhancer.adjust_brightness_contrast(current_img, target_mean=target_mean)
             operations_applied.append(f"Adaptive Brightness Correction (mean={raw_metrics['brightness_mean']}->{target_mean})")
+            brightness_darkened = raw_metrics["brightness_mean"] > target_mean
 
         # Dynamic Contrast Enhancement (CLAHE)
         if scores["contrast_score"] < 70.0:
@@ -95,42 +97,89 @@ class AdaptiveCalibrator:
             current_img = self.enhancer.apply_clahe(current_img, clip_limit=clip_limit)
             operations_applied.append(f"Adaptive CLAHE (clip_limit={round(clip_limit, 2)})")
 
-        # Dynamic Denoising
-        if scores["noise_score"] < 65.0:
-            d_param = 5 if scores["noise_score"] > 45.0 else 7
-            sigma_color = float(np.clip(35.0 + (65.0 - scores["noise_score"]) * 1.2, 35.0, 80.0))
+        # Re-evaluate noise after darkening overexposed images so gain scaling artifacts
+        # do not trigger aggressive bilateral smoothing that blurs defect edges.
+        if brightness_darkened:
+            effective_noise_score = self.assessor.evaluate(current_img)["scores"]["noise_score"]
+        else:
+            effective_noise_score = scores["noise_score"]
+
+        # Dynamic Edge-Preserving Denoising
+        if effective_noise_score < 60.0:
+            if effective_noise_score < 25.0:
+                d_param = 7
+                sigma_color = float(np.clip(45.0 + (25.0 - effective_noise_score) * 1.2, 45.0, 75.0))
+            else:
+                d_param = 5
+                sigma_color = float(np.clip(22.0 + (60.0 - effective_noise_score) * 0.65, 22.0, 45.0))
             current_img = cv2.bilateralFilter(current_img, d=d_param, sigmaColor=sigma_color, sigmaSpace=sigma_color)
             operations_applied.append(f"Adaptive Denoising (d={d_param}, sigma={round(sigma_color, 1)})")
 
         # Adaptive Noise-Inhibited Sharpening
         # Only sharpen if sharpness score < 70 AND noise level is low (noise_score >= 50) to prevent FP explosion
-        if scores["sharpness_score"] < 70.0 and scores["noise_score"] >= 50.0:
+        if scores["sharpness_score"] < 70.0 and effective_noise_score >= 50.0:
             sharpen_amount = float(np.clip(0.3 + (70.0 - scores["sharpness_score"]) / 100.0, 0.2, 0.7))
             current_img = self.enhancer.apply_sharpening(current_img, amount=sharpen_amount)
             operations_applied.append(f"Adaptive Sharpening (amount={round(sharpen_amount, 2)})")
 
+        # Short-circuit if image quality is already optimal (no enhancements applied)
         if not operations_applied:
             operations_applied.append("None (Quality Optimal)")
+            raw_detection_result = detector.detect(img) if detector is not None else None
+            return {
+                "original_metrics": initial_eval["raw_metrics"],
+                "original_scores": initial_eval["scores"],
+                "overall_quality_before": initial_eval["overall_score"],
+                "quality_status_before": initial_eval["quality_status"],
+                "calibrated_metrics": initial_eval["raw_metrics"],
+                "calibrated_scores": initial_eval["scores"],
+                "overall_quality_after": initial_eval["overall_score"],
+                "quality_status_after": initial_eval["quality_status"],
+                "operations_applied": operations_applied,
+                "improved": False,
+                "stability_score": 1.0,
+                "calibrated_image": img,
+                "raw_detection_result": raw_detection_result,
+                "final_detection_result": raw_detection_result,
+            }
 
         # 3. Post-Calibration Quality Assessment
         final_eval = self.assessor.evaluate(current_img)
-
-        # 4. Measure Detection Stability if detector is available
-        stability_score = 1.0
-        if detector is not None:
-            raw_dets = detector.detect(img)["detections"]
-            cal_dets = detector.detect(current_img)["detections"]
-            stability_score = self.compute_detection_stability(raw_dets, cal_dets)
-
-        # Check if overall score improved
         improved = final_eval["overall_score"] > initial_eval["overall_score"]
 
-        # Revert if score degraded or if calibration severely destabilized detections (stability < 0.2)
-        if not improved or (detector is not None and stability_score < 0.2):
+        # 4. Reuse/Measure Detection Stability only when quality improved
+        stability_score = 1.0
+        raw_detection_result = None
+        final_detection_result = None
+
+        if not improved:
             final_calibrated_img = img
             final_eval = initial_eval
-            operations_applied.append("Reverted to Original (Score/Stability Insufficient)")
-            improved = False
+            operations_applied.append("Reverted to Original (Score Did Not Improve)")
+            if detector is not None:
+                raw_detection_result = detector.detect(img)
+                final_detection_result = raw_detection_result
+        elif detector is not None:
+            raw_detection_result = detector.detect(img)
+            cal_detection_result = detector.detect(current_img)
+            raw_dets = raw_detection_result["detections"]
+            cal_dets = cal_detection_result["detections"]
+            stability_score = self.compute_detection_stability(raw_dets, cal_dets)
+
+            # Revert if existing detections were erased/destabilized or empty frame suffered FP burst.
+            # Preserve genuine 0 -> 1..3 defect recoveries on improved dark/low-contrast frames.
+            destabilized_existing = len(raw_dets) > 0 and stability_score < 0.2
+            excessive_new_fps = len(raw_dets) == 0 and len(cal_dets) > 3
+
+            if destabilized_existing or excessive_new_fps:
+                final_calibrated_img = img
+                final_eval = initial_eval
+                operations_applied.append("Reverted to Original (Stability Insufficient)")
+                improved = False
+                final_detection_result = raw_detection_result
+            else:
+                final_calibrated_img = current_img
+                final_detection_result = cal_detection_result
         else:
             final_calibrated_img = current_img
 
@@ -146,32 +195,47 @@ class AdaptiveCalibrator:
             "operations_applied": operations_applied,
             "improved": improved,
             "stability_score": round(stability_score, 4),
-            "calibrated_image": final_calibrated_img
+            "calibrated_image": final_calibrated_img,
+            "raw_detection_result": raw_detection_result,
+            "final_detection_result": final_detection_result,
         }
 
     @staticmethod
     def compute_detection_stability(raw_detections: list, calibrated_detections: list) -> float:
         """
-        Computes detection stability score (0.0 to 1.0) based on bounding box IoU consistency
-        between raw and calibrated predictions.
+        Computes symmetric detection stability score (0.0 to 1.0) using greedy
+        1-to-1 same-class bounding box IoU matching (Dice/F1-weighted IoU).
+        Returns 1.0 when both sets are empty, and 0.0 when only one set is empty.
         """
         if not raw_detections and not calibrated_detections:
             return 1.0  # Consistently no detections
         if not raw_detections or not calibrated_detections:
-            return 0.5  # One had detections, the other didn't
+            return 0.0  # Complete presence/absence disagreement
 
-        ious = []
-        for r_det in raw_detections:
+        candidate_pairs = []
+        for r_idx, r_det in enumerate(raw_detections):
             r_box = r_det["bbox_xyxy"]
-            best_iou = 0.0
-            for c_det in calibrated_detections:
-                if r_det["class_id"] == c_det["class_id"]:
+            r_cls = r_det.get("class_id")
+            for c_idx, c_det in enumerate(calibrated_detections):
+                if r_cls == c_det.get("class_id"):
                     iou = compute_bbox_iou(r_box, c_det["bbox_xyxy"])
-                    if iou > best_iou:
-                        best_iou = iou
-            ious.append(best_iou)
+                    if iou > 0.0:
+                        candidate_pairs.append((iou, r_idx, c_idx))
 
-        return float(np.mean(ious)) if ious else 0.0
+        candidate_pairs.sort(key=lambda item: item[0], reverse=True)
+
+        matched_raw = set()
+        matched_cal = set()
+        matched_iou_sum = 0.0
+
+        for iou, r_idx, c_idx in candidate_pairs:
+            if r_idx not in matched_raw and c_idx not in matched_cal:
+                matched_raw.add(r_idx)
+                matched_cal.add(c_idx)
+                matched_iou_sum += iou
+
+        total_detections = len(raw_detections) + len(calibrated_detections)
+        return float((2.0 * matched_iou_sum) / total_detections)
 
 
 class InspectionReliabilityEvaluator:

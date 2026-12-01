@@ -1,4 +1,5 @@
 import os
+import threading
 import cv2
 import numpy as np
 from pathlib import Path
@@ -18,6 +19,7 @@ class TrackDetector:
         
         self.conf_threshold = conf_threshold
         self.model = YOLO(str(self.model_path))
+        self._predict_lock = threading.Lock()
 
     def detect(self, image_input, conf: float = None, save_annotated_path: str = None) -> dict:
         """
@@ -53,8 +55,9 @@ class TrackDetector:
         img_h, img_w = img.shape[:2]
         img_total_pixels = img_h * img_w
 
-        # Run inference
-        results = self.model.predict(img, conf=confidence_cutoff, verbose=False)
+        # Run inference (lock protects shared singleton detector across request threads)
+        with self._predict_lock:
+            results = self.model.predict(img, conf=confidence_cutoff, verbose=False)
         result = results[0]
 
         detections = []

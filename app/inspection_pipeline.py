@@ -96,12 +96,16 @@ class RailwayInspectionPipeline:
         ]
 
         # --------------------------------------------------
-        # 3. Final YOLO detection
+        # 3. Reuse calibrated YOLO detection (avoid redundant call)
         # --------------------------------------------------
 
-        detection_result = self.detector.detect(
-            calibrated_image
+        detection_result = calibration_result.get(
+            "final_detection_result"
         )
+        if detection_result is None:
+            detection_result = self.detector.detect(
+                calibrated_image
+            )
 
         detections = detection_result["detections"]
 

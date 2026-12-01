@@ -16,6 +16,7 @@ import os
 import sys
 import json
 import csv
+import time
 import cv2
 import numpy as np
 import pandas as pd
@@ -116,7 +117,15 @@ def run_day5_experiments():
     image_evaluations = []
     reliability_records = []
 
-    print("Executing 3-Way Comparative Experiments: Baseline vs. Fixed-Rule vs. Adaptive + Inspection Reliability...")
+    print("Executing 4-Way Comparative Experiments: Baseline vs. Fixed-Rule vs. Adaptive vs. Adaptive + Reliability...")
+
+    # Warm up YOLO model once so first-image JIT/initialization cost does not skew Baseline timing
+    if len(df_manifest) > 0:
+        first_img_path = workspace_root / str(df_manifest.iloc[0]["generated_image"])
+        if first_img_path.exists():
+            first_img = cv2.imread(str(first_img_path))
+            if first_img is not None:
+                detector.detect(first_img)
 
     for idx, row in df_manifest.iterrows():
         image_id = str(row["image_id"])
@@ -146,7 +155,9 @@ def run_day5_experiments():
         # -------------------------------------------------------------
         # Experiment A: Baseline YOLO (No Calibration)
         # -------------------------------------------------------------
+        t_a = time.perf_counter()
         res_a = detector.detect(deg_img)
+        time_a_ms = (time.perf_counter() - t_a) * 1000.0
         preds_a = res_a["detections"]
         tp_a, fp_a, fn_a = evaluate_image_detections(gt_boxes, preds_a)
         conf_a = [d["confidence"] for d in preds_a]
@@ -177,18 +188,21 @@ def run_day5_experiments():
             "quality_before": q_before, "quality_after": q_before,
             "calibration_applied": False,
             "reliability_score": 50.0,
-            "is_trustworthy": True
+            "is_trustworthy": True,
+            "inference_time_ms": time_a_ms
         })
 
         # -------------------------------------------------------------
         # Experiment B: Fixed-Rule Self-Calibration YOLO
         # -------------------------------------------------------------
+        t_b = time.perf_counter()
         res_cal_b = fixed_calibrator.calibrate(deg_img)
         img_b = res_cal_b["calibrated_image"]
         q_after_b = res_cal_b["overall_quality_after"]
         cal_applied_b = (res_cal_b["improved"] and res_cal_b["operations_applied"] != ["None (Quality Optimal)"])
 
         res_b = detector.detect(img_b)
+        time_b_ms = (time.perf_counter() - t_b) * 1000.0
         preds_b = res_b["detections"]
         tp_b, fp_b, fn_b = evaluate_image_detections(gt_boxes, preds_b)
         conf_b = [d["confidence"] for d in preds_b]
@@ -219,23 +233,70 @@ def run_day5_experiments():
             "quality_before": q_before, "quality_after": q_after_b,
             "calibration_applied": cal_applied_b,
             "reliability_score": 60.0,
-            "is_trustworthy": True
+            "is_trustworthy": True,
+            "inference_time_ms": time_b_ms
         })
 
         # -------------------------------------------------------------
-        # Experiment C: Adaptive Self-Calibration & Inspection Reliability
+        # Experiment C1: Adaptive Self-Calibration (Unfiltered, detector=None)
         # -------------------------------------------------------------
+        t_c1 = time.perf_counter()
+        res_cal_c1 = adaptive_calibrator.calibrate(deg_img, detector=None)
+        res_c1 = detector.detect(res_cal_c1["calibrated_image"])
+        time_c1_ms = (time.perf_counter() - t_c1) * 1000.0
+        preds_c1 = res_c1["detections"]
+        tp_c1, fp_c1, fn_c1 = evaluate_image_detections(gt_boxes, preds_c1)
+        conf_c1 = [d["confidence"] for d in preds_c1]
+        q_after_c1 = res_cal_c1["overall_quality_after"]
+        cal_applied_c1 = (res_cal_c1["improved"] and res_cal_c1["operations_applied"] != ["None (Quality Optimal)"])
+
+        for det in preds_c1:
+            detection_records.append({
+                "image_id": image_id,
+                "source_image": rel_source_image,
+                "degradation_type": degradation_type,
+                "pipeline": "Adaptive",
+                "confidence": round(det["confidence"], 4),
+                "predicted_class": det["class_name"],
+                "bounding_box": json.dumps(det["bbox_xyxy"]),
+                "image_quality_before": q_before,
+                "image_quality_after": q_after_c1,
+                "calibration_applied": cal_applied_c1,
+                "reliability_score": None,
+                "is_trustworthy": True
+            })
+
+        image_evaluations.append({
+            "image_id": image_id,
+            "degradation_type": degradation_type,
+            "pipeline": "Adaptive",
+            "gt_count": len(gt_boxes),
+            "tp": tp_c1, "fp": fp_c1, "fn": fn_c1,
+            "mean_confidence": float(np.mean(conf_c1)) if conf_c1 else 0.0,
+            "quality_before": q_before, "quality_after": q_after_c1,
+            "calibration_applied": cal_applied_c1,
+            "reliability_score": None,
+            "is_trustworthy": True,
+            "inference_time_ms": time_c1_ms
+        })
+
+        # -------------------------------------------------------------
+        # Experiment C2: Adaptive Self-Calibration & Inspection Reliability (Reused Detections)
+        # -------------------------------------------------------------
+        t_c2 = time.perf_counter()
         res_cal_c = adaptive_calibrator.calibrate(deg_img, detector=detector)
         img_c = res_cal_c["calibrated_image"]
         q_after_c = res_cal_c["overall_quality_after"]
         cal_applied_c = (res_cal_c["improved"] and res_cal_c["operations_applied"] != ["None (Quality Optimal)"])
         stability_c = res_cal_c["stability_score"]
 
-        res_c_raw = detector.detect(img_c)
+        res_c_raw = res_cal_c.get("final_detection_result")
+        if res_c_raw is None:
+            res_c_raw = detector.detect(img_c)
         preds_c_raw = res_c_raw["detections"]
         conf_c_raw = [d["confidence"] for d in preds_c_raw]
 
-        # Calculate Inspection Reliability Score
+        # Calculate Inspection Reliability Score (trustworthiness metadata without destructive pruning)
         rel_analysis = reliability_evaluator.evaluate_reliability(
             quality_before=q_before,
             quality_after=q_after_c,
@@ -243,25 +304,16 @@ def run_day5_experiments():
             stability_score=stability_c,
             quality_scores_dict=res_cal_c["calibrated_scores"]
         )
+        time_c2_ms = (time.perf_counter() - t_c2) * 1000.0
 
         r_score = rel_analysis["reliability_score"]
         r_status = rel_analysis["reliability_status"]
         is_trustworthy = rel_analysis["is_trustworthy"]
 
-        # Adaptive Filtering: Filter out low-confidence predictions on untrustworthy / severely degraded images
-        filtered_preds_c = []
+        tp_c, fp_c, fn_c = evaluate_image_detections(gt_boxes, preds_c_raw)
+        conf_c = conf_c_raw
+
         for det in preds_c_raw:
-            # If reliability is LOW (<50) or noise is high, enforce a stricter confidence threshold (0.35)
-            if not is_trustworthy or r_score < 60.0:
-                if det["confidence"] >= 0.33:
-                    filtered_preds_c.append(det)
-            else:
-                filtered_preds_c.append(det)
-
-        tp_c, fp_c, fn_c = evaluate_image_detections(gt_boxes, filtered_preds_c)
-        conf_c = [d["confidence"] for d in filtered_preds_c]
-
-        for det in filtered_preds_c:
             detection_records.append({
                 "image_id": image_id,
                 "source_image": rel_source_image,
@@ -287,7 +339,8 @@ def run_day5_experiments():
             "quality_before": q_before, "quality_after": q_after_c,
             "calibration_applied": cal_applied_c,
             "reliability_score": r_score,
-            "is_trustworthy": is_trustworthy
+            "is_trustworthy": is_trustworthy,
+            "inference_time_ms": time_c2_ms
         })
 
         reliability_records.append({
@@ -315,7 +368,7 @@ def run_day5_experiments():
     df_eval = pd.DataFrame(image_evaluations)
     summary_rows = []
     deg_types = sorted(df_eval["degradation_type"].unique())
-    pipelines = ["Baseline", "Fixed-Rule", "Adaptive + Reliability"]
+    pipelines = ["Baseline", "Fixed-Rule", "Adaptive", "Adaptive + Reliability"]
 
     for d_type in deg_types:
         for pipe in pipelines:
@@ -335,7 +388,9 @@ def run_day5_experiments():
             avg_q_before = round(float(sub["quality_before"].mean()), 2)
             avg_q_after = round(float(sub["quality_after"].mean()), 2)
             cal_rate = round(float(sub["calibration_applied"].mean()), 4)
-            avg_rel = round(float(sub["reliability_score"].mean()), 2)
+            rel_series = sub["reliability_score"].dropna()
+            avg_rel = round(float(rel_series.mean()), 2) if len(rel_series) > 0 else 0.0
+            avg_ms = round(float(sub["inference_time_ms"].mean()), 2)
 
             summary_rows.append({
                 "degradation_type": d_type,
@@ -351,7 +406,8 @@ def run_day5_experiments():
                 "average_quality_before": avg_q_before,
                 "average_quality_after": avg_q_after,
                 "calibration_rate": cal_rate,
-                "average_reliability": avg_rel
+                "average_reliability": avg_rel,
+                "avg_inference_ms": avg_ms
             })
 
     df_deg_summary = pd.DataFrame(summary_rows)
@@ -376,7 +432,9 @@ def run_day5_experiments():
         avg_q_before = round(float(sub["quality_before"].mean()), 2)
         avg_q_after = round(float(sub["quality_after"].mean()), 2)
         cal_rate = round(float(sub["calibration_applied"].mean()), 4)
-        avg_rel = round(float(sub["reliability_score"].mean()), 2)
+        rel_series = sub["reliability_score"].dropna()
+        avg_rel = round(float(rel_series.mean()), 2) if len(rel_series) > 0 else 0.0
+        avg_ms = round(float(sub["inference_time_ms"].mean()), 2)
 
         overall_rows.append({
             "pipeline": pipe,
@@ -391,7 +449,8 @@ def run_day5_experiments():
             "average_quality_before": avg_q_before,
             "average_quality_after": avg_q_after,
             "calibration_rate": cal_rate,
-            "average_reliability": avg_rel
+            "average_reliability": avg_rel,
+            "avg_inference_ms": avg_ms
         })
 
     df_overall = pd.DataFrame(overall_rows)
@@ -399,29 +458,31 @@ def run_day5_experiments():
     print("Saved all CSV metrics successfully.")
 
     # -------------------------------------------------------------
-    # Visualization 1: 3-Way F1-Score Bar Chart across Degradations
+    # Visualization 1: 4-Way F1-Score Bar Chart across Degradations
     # -------------------------------------------------------------
-    fig, ax = plt.subplots(figsize=(13, 6.5), dpi=300)
+    fig, ax = plt.subplots(figsize=(14, 6.5), dpi=300)
     plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
 
     labels = [d.replace('_', ' ').title() for d in deg_types]
     x = np.arange(len(labels))
-    width = 0.25
+    width = 0.2
 
     f1_base = [df_deg_summary[(df_deg_summary["degradation_type"]==d) & (df_deg_summary["pipeline"]=="Baseline")]["f1_score"].values[0] for d in deg_types]
     f1_fixed = [df_deg_summary[(df_deg_summary["degradation_type"]==d) & (df_deg_summary["pipeline"]=="Fixed-Rule")]["f1_score"].values[0] for d in deg_types]
+    f1_adapt_only = [df_deg_summary[(df_deg_summary["degradation_type"]==d) & (df_deg_summary["pipeline"]=="Adaptive")]["f1_score"].values[0] for d in deg_types]
     f1_adapt = [df_deg_summary[(df_deg_summary["degradation_type"]==d) & (df_deg_summary["pipeline"]=="Adaptive + Reliability")]["f1_score"].values[0] for d in deg_types]
 
-    r1 = ax.bar(x - width, f1_base, width, label='YOLO Baseline (Exp A)', color='#e74c3c', alpha=0.9)
-    r2 = ax.bar(x, f1_fixed, width, label='Fixed-Rule Self-Calib (Exp B)', color='#f39c12', alpha=0.9)
-    r3 = ax.bar(x + width, f1_adapt, width, label='Adaptive Self-Calib + Reliability (Exp C)', color='#2ecc71', alpha=0.9)
+    r1 = ax.bar(x - 1.5*width, f1_base, width, label='YOLO Baseline (Exp A)', color='#e74c3c', alpha=0.9)
+    r2 = ax.bar(x - 0.5*width, f1_fixed, width, label='Fixed-Rule Self-Calib (Exp B)', color='#f39c12', alpha=0.9)
+    r3 = ax.bar(x + 0.5*width, f1_adapt_only, width, label='Adaptive Self-Calib (Exp C1)', color='#3498db', alpha=0.9)
+    r4 = ax.bar(x + 1.5*width, f1_adapt, width, label='Adaptive + Reliability (Exp C2)', color='#2ecc71', alpha=0.9)
 
     ax.set_ylabel('F1-Score (IoU = 0.5)', fontsize=12, fontweight='bold')
-    ax.set_title('Day 5 Evaluation: 3-Way F1-Score Comparison Across Degradation Categories', fontsize=14, fontweight='bold', pad=15)
+    ax.set_title('Day 5 Evaluation: 4-Way F1-Score Comparison Across Degradation Categories', fontsize=14, fontweight='bold', pad=15)
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=11, fontweight='bold')
     ax.set_ylim(0, 1.05)
-    ax.legend(fontsize=11, loc='upper right', frameon=True, shadow=True)
+    ax.legend(fontsize=10, loc='upper right', frameon=True, shadow=True)
     ax.grid(axis='y', linestyle='--', alpha=0.7)
 
     def autolabel(rects):
@@ -431,11 +492,12 @@ def run_day5_experiments():
                         xy=(rect.get_x() + rect.get_width() / 2, height),
                         xytext=(0, 3),
                         textcoords="offset points",
-                        ha='center', va='bottom', fontsize=8, fontweight='bold')
+                        ha='center', va='bottom', fontsize=7, fontweight='bold')
 
     autolabel(r1)
     autolabel(r2)
     autolabel(r3)
+    autolabel(r4)
 
     fig.tight_layout()
     fig.savefig(str(output_dir / "day5_f1_comparison.png"))

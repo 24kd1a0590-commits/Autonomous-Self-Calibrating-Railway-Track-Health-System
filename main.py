@@ -73,7 +73,7 @@ def load_image(image_path):
 # MAIN PIPELINE
 # ---------------------------------------------------------
 
-def run_pipeline(image_path, model_path, output_dir):
+def run_pipeline(image_path, model_path, output_dir, detector=None):
 
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -116,9 +116,10 @@ def run_pipeline(image_path, model_path, output_dir):
     # 3. ADAPTIVE SELF-CALIBRATION
     # -----------------------------------------------------
 
-    detector = TrackDetector(
-        model_path=str(model_path)
-    )
+    if detector is None:
+        detector = TrackDetector(
+            model_path=str(model_path)
+        )
 
     calibrator = AdaptiveCalibrator(
         quality_assessor=assessor
@@ -171,9 +172,13 @@ def run_pipeline(image_path, model_path, output_dir):
     # 4. YOLO DEFECT DETECTION
     # -----------------------------------------------------
 
-    detection_result = detector.detect(
-        calibrated_image
+    detection_result = calibration_result.get(
+        "final_detection_result"
     )
+    if detection_result is None:
+        detection_result = detector.detect(
+            calibrated_image
+        )
 
     detections = detection_result["detections"]
 

@@ -167,6 +167,8 @@ class TrackHealthAssessor:
                 "condition": self.classify_condition(thi),
                 "risk_level": self.classify_risk(thi),
                 "defect_count": 0,
+                "mean_defect_severity": 0.0,
+                "maximum_defect_severity": 0.0,
                 "defects": []
             }
 
