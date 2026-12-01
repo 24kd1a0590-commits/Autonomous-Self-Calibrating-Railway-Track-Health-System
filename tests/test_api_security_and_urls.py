@@ -17,6 +17,7 @@ from starlette.datastructures import UploadFile
 
 import api
 import main
+from db import init_db
 
 
 def _run_coro_sync(coro):
@@ -184,40 +185,48 @@ class TestRawVsCalibratedAndDynamicURLs(unittest.TestCase):
 
             fake_det = _FakeDetector(raw_dets=raw_det, cal_dets=cal_det)
             fake_req = SimpleNamespace(app=api.app, base_url="https://railway.example.com:8443/")
+            db_engine, db_factory = init_db(f"sqlite:///{(tmp / 'test_urls.db').as_posix()}")
+            api.app.state.db_engine = db_engine
+            api.app.state.db_session_factory = db_factory
 
-            with patch.object(api, "DATASETS_DIR", ds_dir), \
-                 patch.object(api, "UPLOADS_DIR", uploads_dir), \
-                 patch.object(api, "LIVE_INSPECT_DIR", inspect_dir), \
-                 patch.object(api, "PUBLIC_BASE_URL", ""), \
-                 patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
-                 patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool), \
-                 patch.object(api, "get_cached_detector", return_value=fake_det):
+            try:
+                with patch.object(api, "DATASETS_DIR", ds_dir), \
+                     patch.object(api, "UPLOADS_DIR", uploads_dir), \
+                     patch.object(api, "LIVE_INSPECT_DIR", inspect_dir), \
+                     patch.object(api, "PUBLIC_BASE_URL", ""), \
+                     patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
+                     patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool), \
+                     patch.object(api, "get_cached_detector", return_value=fake_det):
 
-                list_resp = api.get_test_images(fake_req)
-                self.assertEqual(
-                    list_resp["images"][0]["url"],
-                    "https://railway.example.com:8443/datasets/railway_dataset/test/images/track_a.jpg",
-                )
+                    list_resp = api.get_test_images(fake_req)
+                    self.assertEqual(
+                        list_resp["images"][0]["url"],
+                        "https://railway.example.com:8443/datasets/railway_dataset/test/images/track_a.jpg",
+                    )
 
-                up = UploadFile(filename="track_a.jpg", file=io.BytesIO(_jpeg_bytes()))
-                resp = _run_coro_sync(api.inspect_image(request=fake_req, file=up, test_image=None))
+                    up = UploadFile(filename="track_a.jpg", file=io.BytesIO(_jpeg_bytes()))
+                    resp = _run_coro_sync(api.inspect_image(request=fake_req, file=up, test_image=None))
 
-                self.assertTrue(resp["original_image"].startswith("https://railway.example.com:8443/outputs/"))
-                self.assertTrue(resp["raw_annotated_image"].startswith("https://railway.example.com:8443/outputs/"))
-                self.assertTrue(resp["calibrated_image"].startswith("https://railway.example.com:8443/outputs/"))
-                self.assertTrue(resp["annotated_image"].startswith("https://railway.example.com:8443/outputs/"))
+                    self.assertTrue(resp["original_image"].startswith("https://railway.example.com:8443/outputs/"))
+                    self.assertTrue(resp["raw_annotated_image"].startswith("https://railway.example.com:8443/outputs/"))
+                    self.assertTrue(resp["calibrated_image"].startswith("https://railway.example.com:8443/outputs/"))
+                    self.assertTrue(resp["annotated_image"].startswith("https://railway.example.com:8443/outputs/"))
 
-                # Raw vs Calibrated detections are clearly separated
-                self.assertEqual(resp["raw_detection"]["defect_count"], 1)
-                self.assertAlmostEqual(resp["raw_detection"]["confidence"], 0.31, places=4)
-                self.assertEqual(resp["detection"]["defect_count"], 2)
-                self.assertAlmostEqual(resp["confidence"], 0.72, places=4)
+                    # Raw vs Calibrated detections are clearly separated
+                    self.assertEqual(resp["raw_detection"]["defect_count"], 1)
+                    self.assertAlmostEqual(resp["raw_detection"]["confidence"], 0.31, places=4)
+                    self.assertEqual(resp["detection"]["defect_count"], 2)
+                    self.assertAlmostEqual(resp["confidence"], 0.72, places=4)
 
-                # Both raw_inspection_result.jpg and final_inspection_result.jpg were generated
-                run_dir = inspect_dir / resp["id"]
-                self.assertTrue((run_dir / "raw_inspection_result.jpg").is_file())
-                self.assertTrue((run_dir / "calibrated_image.jpg").is_file())
-                self.assertTrue((run_dir / "final_inspection_result.jpg").is_file())
+                    # Both raw_inspection_result.jpg and final_inspection_result.jpg were generated
+                    run_dir = inspect_dir / resp["id"]
+                    self.assertTrue((run_dir / "raw_inspection_result.jpg").is_file())
+                    self.assertTrue((run_dir / "calibrated_image.jpg").is_file())
+                    self.assertTrue((run_dir / "final_inspection_result.jpg").is_file())
+            finally:
+                db_engine.dispose()
+                api.app.state.db_engine = None
+                api.app.state.db_session_factory = None
 
 
 if __name__ == "__main__":

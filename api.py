@@ -8,15 +8,23 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Request
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-# Import existing pipeline function and detector from main.py
+# Import existing pipeline function, detector, and database persistence layer
 from main import run_pipeline, DEFAULT_MODEL
 from algorithms.track_detector import TrackDetector
+from db import (
+    get_inspection_by_id,
+    init_db,
+    list_inspections,
+    save_inspection_record,
+    serialize_inspection_detail,
+    serialize_inspection_summary,
+)
 
 logger = logging.getLogger("railway_api")
 
@@ -50,6 +58,7 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 LIVE_INSPECT_DIR.mkdir(parents=True, exist_ok=True)
 
 _detector_init_lock = threading.Lock()
+_db_init_lock = threading.Lock()
 
 
 def resolve_base_url(request: Request) -> str:
@@ -159,12 +168,34 @@ def get_cached_detector(app_instance: FastAPI) -> TrackDetector:
     return detector
 
 
+def get_db_session_factory(app_instance: FastAPI):
+    """Initializes and returns the SQLAlchemy session factory cached on app.state."""
+    factory = getattr(app_instance.state, "db_session_factory", None)
+    if factory is None:
+        with _db_init_lock:
+            factory = getattr(app_instance.state, "db_session_factory", None)
+            if factory is None:
+                engine, factory = init_db()
+                app_instance.state.db_engine = engine
+                app_instance.state.db_session_factory = factory
+    return factory
+
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
-    """Preloads YOLO model weights once at FastAPI startup."""
+    """Preloads YOLO model weights and initializes SQLite database at FastAPI startup."""
     get_cached_detector(app_instance)
+    try:
+        get_db_session_factory(app_instance)
+    except Exception:
+        logger.exception("Database initialization failed during startup; inference will continue.")
     yield
     app_instance.state.detector = None
+    engine = getattr(app_instance.state, "db_engine", None)
+    if engine is not None:
+        engine.dispose()
+    app_instance.state.db_engine = None
+    app_instance.state.db_session_factory = None
 
 
 app = FastAPI(
@@ -239,9 +270,11 @@ async def inspect_image(
     """
     upload_file_path = None
     original_filename = "test_image.jpg"
+    source_type = "upload"
 
     try:
         if file is not None and file.filename:
+            source_type = "upload"
             file_ext = Path(file.filename).suffix.lower()
             if file_ext not in ALLOWED_EXTENSIONS:
                 raise HTTPException(
@@ -257,6 +290,7 @@ async def inspect_image(
             await run_in_threadpool(_save_and_validate_upload, file, upload_file_path)
 
         elif test_image:
+            source_type = "dataset"
             target_path = _resolve_dataset_image(test_image)
             original_filename = target_path.name
             safe_filename = f"dataset_{int(time.time())}_{uuid.uuid4().hex[:6]}_{target_path.name}"
@@ -344,10 +378,17 @@ async def inspect_image(
     formatted_defects = _format_defects(detections)
     formatted_raw_defects = _format_defects(raw_detections)
 
-    original_url = f"{base_url}/outputs/live_uploads/{upload_file_path.name}"
-    raw_annotated_url = f"{base_url}/outputs/live_inspection/{run_id}/raw_inspection_result.jpg"
-    calibrated_url = f"{base_url}/outputs/live_inspection/{run_id}/calibrated_image.jpg"
-    annotated_url = f"{base_url}/outputs/live_inspection/{run_id}/final_inspection_result.jpg"
+    relative_paths = {
+        "original": f"/outputs/live_uploads/{upload_file_path.name}",
+        "raw_annotated": f"/outputs/live_inspection/{run_id}/raw_inspection_result.jpg",
+        "calibrated": f"/outputs/live_inspection/{run_id}/calibrated_image.jpg",
+        "annotated": f"/outputs/live_inspection/{run_id}/final_inspection_result.jpg",
+    }
+
+    original_url = f"{base_url}{relative_paths['original']}"
+    raw_annotated_url = f"{base_url}{relative_paths['raw_annotated']}"
+    calibrated_url = f"{base_url}{relative_paths['calibrated']}"
+    annotated_url = f"{base_url}{relative_paths['annotated']}"
 
     response_payload = {
         "success": True,
@@ -355,6 +396,7 @@ async def inspect_image(
         "filename": original_filename,
         "image": original_filename,
         "shortName": original_filename.split('.')[0][:20],
+        "source_type": source_type,
         
         "original_image": original_url,
         "raw_annotated_image": raw_annotated_url,
@@ -415,6 +457,8 @@ async def inspect_image(
         "reason": str(decision.get("reason", "")),
         "calibration_operations": calib_ops,
         "components": report["inspection_reliability"].get("components", {}),
+        "latitude": None,
+        "longitude": None,
         "image_urls": {
             "original": original_url,
             "raw_annotated": raw_annotated_url,
@@ -423,7 +467,81 @@ async def inspect_image(
         }
     }
 
+    # Persist successful inspection without breaking inference output if DB fails
+    try:
+        session_factory = get_db_session_factory(request.app)
+        created_at_iso = await run_in_threadpool(
+            save_inspection_record,
+            session_factory,
+            response_payload,
+            source_type,
+            relative_paths,
+        )
+        response_payload["persisted"] = True
+        response_payload["created_at"] = created_at_iso
+    except Exception:
+        logger.exception("Failed to persist inspection %s to database", run_id)
+        response_payload["persisted"] = False
+
     return response_payload
+
+
+@app.get("/api/inspections")
+async def get_inspections(
+    request: Request,
+    limit: int = Query(20, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    condition: Optional[str] = Query(None),
+    risk_level: Optional[str] = Query(None),
+    source_type: Optional[str] = Query(None),
+    trustworthy: Optional[bool] = Query(None),
+):
+    """Returns paginated persisted inspection history ordered newest-first."""
+    try:
+        session_factory = get_db_session_factory(request.app)
+        records, total, summary = await run_in_threadpool(
+            list_inspections,
+            session_factory,
+            limit=limit,
+            offset=offset,
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            trustworthy=trustworthy,
+        )
+    except Exception:
+        logger.exception("Failed to list inspection history")
+        raise HTTPException(status_code=500, detail="Failed to retrieve inspection history.")
+
+    base_url = resolve_base_url(request)
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "summary": summary,
+        "inspections": [serialize_inspection_summary(r, base_url) for r in records],
+    }
+
+
+@app.get("/api/inspections/{inspection_id}")
+async def get_inspection_detail(inspection_id: str, request: Request):
+    """Returns full persisted details for a single inspection ID."""
+    cleaned_id = inspection_id.strip()
+    if not cleaned_id or len(cleaned_id) > 64:
+        raise HTTPException(status_code=400, detail="Invalid inspection ID.")
+
+    try:
+        session_factory = get_db_session_factory(request.app)
+        record = await run_in_threadpool(get_inspection_by_id, session_factory, cleaned_id)
+    except Exception:
+        logger.exception("Failed to fetch inspection %s", cleaned_id)
+        raise HTTPException(status_code=500, detail="Failed to retrieve inspection details.")
+
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Inspection '{cleaned_id}' not found.")
+
+    base_url = resolve_base_url(request)
+    return serialize_inspection_detail(record, base_url)
 
 
 if __name__ == "__main__":

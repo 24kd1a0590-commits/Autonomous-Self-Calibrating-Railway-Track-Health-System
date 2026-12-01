@@ -9,8 +9,12 @@ venv/
 # YOLO model weights
 *.pt
 
-# Generated outputs
+# Generated outputs & runtime database
 outputs/
+data/
+*.db
+*.db-wal
+*.db-shm
 
 # Dataset
 datasets/

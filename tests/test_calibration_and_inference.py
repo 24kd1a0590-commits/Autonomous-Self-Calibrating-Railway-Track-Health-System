@@ -18,6 +18,7 @@ import main
 from algorithms.image_quality import ImageQualityAssessor
 from algorithms.inspection_reliability import AdaptiveCalibrator
 from app.inspection_pipeline import RailwayInspectionPipeline
+from db import init_db
 
 
 def _run_coro_sync(coro):
@@ -265,7 +266,10 @@ class TestPipelineAndAPICaching(unittest.TestCase):
             cv2.imwrite(str(img_bytes_path), _make_optimal_image())
 
             api.app.state.detector = None
+            api.app.state.db_engine = None
+            api.app.state.db_session_factory = None
             with patch.object(api, "TrackDetector", return_value=mock_det) as ctor_mock, \
+                 patch.object(api, "init_db", side_effect=lambda *a, **kw: init_db(f"sqlite:///{(tmp / 'test_cache.db').as_posix()}")), \
                  patch.object(api, "run_in_threadpool", side_effect=_sync_threadpool), \
                  patch("starlette.datastructures.run_in_threadpool", side_effect=_sync_threadpool), \
                  patch.object(api, "UPLOADS_DIR", uploads_dir), \
