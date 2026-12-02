@@ -16,6 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy.exc import SQLAlchemyError
 
 # Import existing pipeline function, detector, and database persistence layer
 from main import run_pipeline, DEFAULT_MODEL
@@ -64,6 +65,8 @@ LIVE_INSPECT_DIR.mkdir(parents=True, exist_ok=True)
 
 _detector_init_lock = threading.Lock()
 _db_init_lock = threading.Lock()
+_test_images_cache_lock = threading.Lock()
+_test_images_cache: tuple[Optional[int], list[str]] = (None, [])
 
 
 def resolve_base_url(request: Request) -> str:
@@ -369,26 +372,33 @@ def health_check():
 @app.get("/api/test-images")
 @app.get("/test-images")
 def get_test_images(request: Request):
-    """Returns list of available test images from dataset directory."""
+    """Returns list of available test images from dataset directory (mtime-cached)."""
     if not DATASETS_DIR.exists():
         return {"images": []}
-    
-    image_files = sorted([
-        f.name for f in DATASETS_DIR.iterdir()
-        if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
-    ])
-    
+
+    global _test_images_cache
+    dir_mtime_ns = DATASETS_DIR.stat().st_mtime_ns
+    cached_mtime, cached_files = _test_images_cache
+    if cached_mtime != dir_mtime_ns:
+        with _test_images_cache_lock:
+            cached_mtime, cached_files = _test_images_cache
+            if cached_mtime != dir_mtime_ns:
+                cached_files = sorted([
+                    f.name for f in DATASETS_DIR.iterdir()
+                    if f.is_file() and f.suffix.lower() in ALLOWED_EXTENSIONS
+                ])
+                _test_images_cache = (dir_mtime_ns, cached_files)
+
     base_url = resolve_base_url(request)
-    
-    items = []
-    for img_name in image_files:
-        items.append({
+    items = [
+        {
             "id": img_name,
             "filename": img_name,
             "url": f"{base_url}/datasets/railway_dataset/test/images/{img_name}",
-            "shortName": img_name.split('.')[0][:20]
-        })
-        
+            "shortName": img_name.split('.')[0][:20],
+        }
+        for img_name in cached_files
+    ]
     return {"images": items}
 
 
@@ -407,6 +417,15 @@ async def inspect_image(
     and decision support pipeline, returning real inspection results.
     """
     parsed_lat, parsed_lon = _parse_optional_coordinates(latitude, longitude)
+
+    headers = getattr(request, "headers", None)
+    content_length = headers.get("content-length") if headers else None
+    if content_length and str(content_length).isdigit():
+        if int(content_length) > MAX_UPLOAD_BYTES + 1024 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded payload exceeds maximum allowed image size of {MAX_UPLOAD_MB} MB.",
+            )
 
     upload_file_path = None
     created_upload_file = False
@@ -473,6 +492,8 @@ async def inspect_image(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
         shutil.rmtree(run_output_dir, ignore_errors=True)
+        if created_upload_file and upload_file_path is not None:
+            upload_file_path.unlink(missing_ok=True)
         logger.exception("Inspection pipeline failure for run %s", run_id)
         raise HTTPException(
             status_code=500,
@@ -664,6 +685,9 @@ async def get_inspections(
         )
     except HTTPException:
         raise
+    except SQLAlchemyError:
+        logger.exception("Database error while listing inspection history")
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable while listing inspection history.")
     except Exception:
         logger.exception("Failed to list inspection history")
         raise HTTPException(status_code=500, detail="Failed to retrieve inspection history.")
@@ -714,6 +738,9 @@ async def get_geospatial_inspections(
         )
     except HTTPException:
         raise
+    except SQLAlchemyError:
+        logger.exception("Database error while fetching geospatial inspection intelligence")
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable while loading geospatial data.")
     except Exception:
         logger.exception("Failed to fetch geospatial inspection intelligence")
         raise HTTPException(status_code=500, detail="Failed to retrieve geospatial inspection data.")
@@ -753,6 +780,9 @@ async def get_deterioration_intelligence(
         )
     except HTTPException:
         raise
+    except SQLAlchemyError:
+        logger.exception("Database error while computing deterioration analysis")
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable while computing deterioration analysis.")
     except Exception:
         logger.exception("Failed to compute deterioration analysis")
         raise HTTPException(status_code=500, detail="Failed to retrieve deterioration analysis.")
@@ -768,6 +798,9 @@ async def get_inspection_detail(inspection_id: str, request: Request):
     try:
         session_factory = get_db_session_factory(request.app)
         record = await run_in_threadpool(get_inspection_by_id, session_factory, cleaned_id)
+    except SQLAlchemyError:
+        logger.exception("Database error while fetching inspection %s", cleaned_id)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable while loading inspection details.")
     except Exception:
         logger.exception("Failed to fetch inspection %s", cleaned_id)
         raise HTTPException(status_code=500, detail="Failed to retrieve inspection details.")

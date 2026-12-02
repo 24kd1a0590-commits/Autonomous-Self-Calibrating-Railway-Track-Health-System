@@ -71,6 +71,7 @@ export default function InspectionHistoryTable({
   total = 0,
   loading = false,
   loadingMore = false,
+  error = null,
   filters = DEFAULT_FILTERS,
   onFilterChange,
   onLoadMore,
@@ -257,6 +258,12 @@ export default function InspectionHistoryTable({
                   <RotateCcw size={11} /> RESET
                 </button>
               )}
+            </div>
+          )}
+
+          {error && (
+            <div className="upload-error-banner" style={{ marginBottom: '0.6rem' }}>
+              <span>{error}</span>
             </div>
           )}
 

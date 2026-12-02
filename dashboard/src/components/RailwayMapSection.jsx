@@ -85,6 +85,7 @@ function MapViewportController({ markers, fitSignal, focusTarget }) {
 export default function RailwayMapSection({
   geoData,
   loading = false,
+  error = null,
   filters,
   onFilterChange,
   onSelectInspection,
@@ -198,6 +199,11 @@ export default function RailwayMapSection({
     <div className="gis-workspace-shell">
       {/* Top GIS Telemetry & Filter Bar */}
       <div className="panel gis-toolbar-panel">
+        {error && (
+          <div className="upload-error-banner" style={{ marginBottom: '0.5rem' }}>
+            <AlertTriangle size={14} /> <span>{error}</span>
+          </div>
+        )}
         <div className="gis-toolbar-top flex-between">
           <div className="flex-center-gap">
             <Compass size={17} className="text-cyan" />

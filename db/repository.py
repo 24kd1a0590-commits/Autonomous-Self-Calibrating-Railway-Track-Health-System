@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import load_only, selectinload, sessionmaker
 
 from .deterioration import analyze_deterioration
@@ -275,18 +275,29 @@ def get_geospatial_analytics(
             has_location=True,
         )
 
-        total_stmt = select(func.count(Inspection.id))
-        geo_count_stmt = select(func.count(Inspection.id))
+        # Single aggregate query for both total_inspections and geotagged_count.
+        counts_stmt = select(
+            func.count(Inspection.id).label("total_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Inspection.latitude.is_not(None) & Inspection.longitude.is_not(None), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("geo_count"),
+        )
         geo_stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
 
         for flt in base_filters:
-            total_stmt = total_stmt.where(flt)
+            counts_stmt = counts_stmt.where(flt)
         for flt in geo_filters:
-            geo_count_stmt = geo_count_stmt.where(flt)
             geo_stmt = geo_stmt.where(flt)
 
-        total_inspections = int(session.scalar(total_stmt) or 0)
-        geotagged_count = int(session.scalar(geo_count_stmt) or 0)
+        counts_row = session.execute(counts_stmt).one()
+        total_inspections = int(counts_row.total_count or 0)
+        geotagged_count = int(counts_row.geo_count or 0)
         records = list(
             session.scalars(
                 geo_stmt.order_by(Inspection.created_at.desc(), Inspection.id.desc()).limit(limit)
@@ -378,6 +389,23 @@ def get_geospatial_analytics(
         session.close()
 
 
+DETERIORATION_COLUMNS = (
+    Inspection.id,
+    Inspection.created_at,
+    Inspection.filename,
+    Inspection.source_type,
+    Inspection.thi,
+    Inspection.defect_count,
+    Inspection.primary_defect_type,
+    Inspection.reliability_score,
+    Inspection.is_trustworthy,
+    Inspection.condition,
+    Inspection.risk_level,
+    Inspection.latitude,
+    Inspection.longitude,
+)
+
+
 def get_deterioration_analytics(
     session_factory: sessionmaker,
     base_url: str,
@@ -390,9 +418,10 @@ def get_deterioration_analytics(
     limit: int = 500,
 ) -> dict:
     """Loads lightweight chronological inspection summaries and computes deterioration intelligence."""
+    del base_url  # Reserved for API parity; deterioration payload uses IDs and scalar metrics only.
     session = session_factory()
     try:
-        stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
+        stmt = select(*DETERIORATION_COLUMNS)
         filters = _build_inspection_filters(
             condition=condition,
             risk_level=risk_level,
@@ -405,14 +434,30 @@ def get_deterioration_analytics(
         for flt in filters:
             stmt = stmt.where(flt)
 
-        # Fetch newest up to limit, then order oldest -> newest for chronological analysis.
-        records = list(
-            session.scalars(
-                stmt.order_by(Inspection.created_at.desc(), Inspection.id.desc()).limit(limit)
-            ).all()
-        )
-        records.reverse()
-        serialized = [serialize_inspection_summary(r, base_url) for r in records]
+        # Fetch newest up to limit using lightweight scalar rows, then order oldest -> newest.
+        rows = session.execute(
+            stmt.order_by(Inspection.created_at.desc(), Inspection.id.desc()).limit(limit)
+        ).all()
+        rows.reverse()
+        serialized = [
+            {
+                "id": row.id,
+                "created_at": row.created_at.isoformat(),
+                "filename": row.filename,
+                "shortName": row.filename.split(".")[0][:20],
+                "source_type": row.source_type,
+                "thi": round(float(row.thi), 2),
+                "defects": int(row.defect_count),
+                "defect_type": row.primary_defect_type,
+                "reliability": round(float(row.reliability_score), 2),
+                "is_trustworthy": bool(row.is_trustworthy),
+                "condition": row.condition,
+                "risk_level": row.risk_level,
+                "latitude": float(row.latitude) if row.latitude is not None else None,
+                "longitude": float(row.longitude) if row.longitude is not None else None,
+            }
+            for row in rows
+        ]
         return analyze_deterioration(serialized)
     finally:
         session.close()

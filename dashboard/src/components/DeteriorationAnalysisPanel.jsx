@@ -89,6 +89,7 @@ function formatSigned(val, decimals = 1) {
 export default function DeteriorationAnalysisPanel({
   data,
   loading = false,
+  error = null,
   filters,
   onFilterChange,
   onSelectInspection,
@@ -122,11 +123,23 @@ export default function DeteriorationAnalysisPanel({
   const [selectedCellKey, setSelectedCellKey] = useState(null);
   const [chartScope, setChartScope] = useState('ALL'); // 'ALL' | 'SELECTED_LOCATION'
   const [recUrgencyFilter, setRecUrgencyFilter] = useState('ALL');
+  const [showAllLocations, setShowAllLocations] = useState(false);
+  const [showAllRecs, setShowAllRecs] = useState(false);
 
   const filteredRecommendations = useMemo(() => {
     if (recUrgencyFilter === 'ALL') return maintenanceRecommendations;
     return maintenanceRecommendations.filter((rec) => rec.urgency_tier === recUrgencyFilter);
   }, [maintenanceRecommendations, recUrgencyFilter]);
+
+  const displayedRecommendations = useMemo(
+    () => (showAllRecs ? filteredRecommendations : filteredRecommendations.slice(0, 30)),
+    [filteredRecommendations, showAllRecs]
+  );
+
+  const displayedLocations = useMemo(
+    () => (showAllLocations ? locations : locations.slice(0, 30)),
+    [locations, showAllLocations]
+  );
 
   const selectedLocation = useMemo(() => {
     if (locations.length === 0) return null;
@@ -155,8 +168,11 @@ export default function DeteriorationAnalysisPanel({
       }));
     }
 
-    return timeline.map((pt, idx) => ({
-      label: `#${idx + 1} ${formatShortDate(pt.created_at)}`,
+    // Cap full-corridor chart to latest 120 points to keep SVG rendering responsive on large histories.
+    const chartWindow = timeline.length > 120 ? timeline.slice(-120) : timeline;
+    const baseOffset = timeline.length - chartWindow.length;
+    return chartWindow.map((pt, idx) => ({
+      label: `#${baseOffset + idx + 1} ${formatShortDate(pt.created_at)}`,
       id: pt.id,
       thi: Number(pt.thi),
       defects: Number(pt.defects),
@@ -327,11 +343,13 @@ export default function DeteriorationAnalysisPanel({
           </div>
         </div>
 
-        {(dataQualityNotes.length > 0 || !backendOnline) && (
-          <div className="det-notice-banner">
-            <Info size={14} className="text-cyan" />
+        {(error || dataQualityNotes.length > 0 || !backendOnline) && (
+          <div className={error ? 'upload-error-banner' : 'det-notice-banner'}>
+            {error ? <AlertTriangle size={14} /> : <Info size={14} className="text-cyan" />}
             <div className="det-notice-lines">
-              {!backendOnline ? (
+              {error ? (
+                <span>{error}</span>
+              ) : !backendOnline ? (
                 <span>Backend offline — unable to retrieve longitudinal database analytics.</span>
               ) : (
                 dataQualityNotes.map((note, idx) => <span key={idx}>{note}</span>)
@@ -493,15 +511,18 @@ export default function DeteriorationAnalysisPanel({
           </div>
         </div>
 
-        {filteredRecommendations.length === 0 ? (
+        {loading && maintenanceRecommendations.length === 0 ? (
+          <div className="det-empty-box font-mono">LOADING MAINTENANCE INTELLIGENCE...</div>
+        ) : filteredRecommendations.length === 0 ? (
           <div className="det-empty-box font-mono">
             {maintenanceRecommendations.length === 0
               ? 'NO GEOTAGGED MAINTENANCE RECOMMENDATIONS AVAILABLE YET.'
               : 'NO RECOMMENDATIONS MATCH THE SELECTED URGENCY FILTER.'}
           </div>
         ) : (
+          <>
           <div className="det-rec-grid">
-            {filteredRecommendations.map((rec) => {
+            {displayedRecommendations.map((rec) => {
               const urgencyClass = URGENCY_BADGE[rec.urgency_tier] || 'badge-good';
               const evidenceInfo = EVIDENCE_BADGE[rec.evidence_status] || EVIDENCE_BADGE.INSUFFICIENT_HISTORY;
               return (
@@ -565,6 +586,20 @@ export default function DeteriorationAnalysisPanel({
               );
             })}
           </div>
+          {filteredRecommendations.length > 30 && (
+            <div className="history-load-more-wrap">
+              <button
+                type="button"
+                className="filter-pill-btn"
+                onClick={() => setShowAllRecs((v) => !v)}
+              >
+                {showAllRecs
+                  ? 'SHOW TOP 30 RECOMMENDATIONS'
+                  : `SHOW ALL ${filteredRecommendations.length} RECOMMENDATIONS`}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -579,13 +614,15 @@ export default function DeteriorationAnalysisPanel({
             <span className="count-badge font-mono">{locations.length} CORRIDOR CELLS</span>
           </div>
 
-          {locations.length === 0 ? (
+          {loading && locations.length === 0 ? (
+            <div className="det-empty-box font-mono">LOADING CORRIDOR CELLS...</div>
+          ) : locations.length === 0 ? (
             <div className="det-empty-box font-mono">
               NO GEOTAGGED LOCATIONS RECORDED YET. ADD OPTIONAL GPS COORDINATES ON INSPECTIONS TO ENABLE LOCATION DETERIORATION TRACKING.
             </div>
           ) : (
             <div className="det-location-list">
-              {locations.map((loc) => {
+              {displayedLocations.map((loc) => {
                 const isSelected = selectedLocation?.cell_key === loc.cell_key;
                 const statusInfo = STATUS_BADGE[loc.deterioration_status] || STATUS_BADGE.INSUFFICIENT_HISTORY;
                 const prioClass = PRIORITY_BADGE[loc.priority_category] || 'badge-good';
@@ -686,6 +723,19 @@ export default function DeteriorationAnalysisPanel({
                   </div>
                 );
               })}
+              {locations.length > 30 && (
+                <div className="history-load-more-wrap">
+                  <button
+                    type="button"
+                    className="filter-pill-btn"
+                    onClick={() => setShowAllLocations((v) => !v)}
+                  >
+                    {showAllLocations
+                      ? 'SHOW TOP 30 CORRIDOR CELLS'
+                      : `SHOW ALL ${locations.length} CORRIDOR CELLS`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

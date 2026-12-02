@@ -7,6 +7,45 @@ const configuredBase = import.meta.env.VITE_API_URL
 export const API_BASE =
   configuredBase || (import.meta.env.DEV ? "" : "http://127.0.0.1:8000");
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
+  const { signal: externalSignal, ...rest } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...rest, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError" && timedOut) {
+      throw new Error("Request timed out while waiting for the inspection server.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
+async function parseErrorDetail(res, fallbackMessage) {
+  const errJson = await res.json().catch(() => null);
+  return errJson?.detail || `${fallbackMessage} (HTTP ${res.status})`;
+}
+
 export function resolveMediaUrl(url) {
   if (!url) return null;
   if (/^(https?:|data:|blob:)/i.test(url)) return url;
@@ -14,9 +53,9 @@ export function resolveMediaUrl(url) {
   return API_BASE ? `${API_BASE}${normalizedPath}` : normalizedPath;
 }
 
-export async function fetchHealth() {
+export async function fetchHealth({ signal } = {}) {
   try {
-    const res = await fetch(`${API_BASE}/api/health`);
+    const res = await fetchWithTimeout(`${API_BASE}/api/health`, { signal }, 6000);
     if (!res.ok) return false;
     const data = await res.json();
     return data.status === "online";
@@ -25,19 +64,21 @@ export async function fetchHealth() {
   }
 }
 
-export async function fetchTestImages() {
+export async function fetchTestImages({ signal } = {}) {
   try {
-    const res = await fetch(`${API_BASE}/api/test-images`);
+    const res = await fetchWithTimeout(`${API_BASE}/api/test-images`, { signal }, 15000);
     if (!res.ok) throw new Error("Failed to fetch test dataset images.");
     const data = await res.json();
     return data.images || [];
   } catch (err) {
-    console.error("Failed to load test images:", err);
+    if (err?.name !== "AbortError") {
+      console.error("Failed to load test images:", err);
+    }
     return [];
   }
 }
 
-export async function inspectImageFile(file, coords = null) {
+export async function inspectImageFile(file, coords = null, { signal } = {}) {
   const formData = new FormData();
   formData.append("file", file);
   if (coords?.latitude !== null && coords?.latitude !== undefined && coords?.latitude !== "") {
@@ -45,20 +86,20 @@ export async function inspectImageFile(file, coords = null) {
     formData.append("longitude", String(coords.longitude));
   }
 
-  const res = await fetch(`${API_BASE}/api/inspect`, {
-    method: "POST",
-    body: formData,
-  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspect`,
+    { method: "POST", body: formData, signal },
+    90000
+  );
 
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Inspection failed." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) during inspection.`);
+    throw new Error(await parseErrorDetail(res, "Inspection failed"));
   }
 
   return await res.json();
 }
 
-export async function inspectTestImage(filename, coords = null) {
+export async function inspectTestImage(filename, coords = null, { signal } = {}) {
   const formData = new FormData();
   formData.append("test_image", filename);
   if (coords?.latitude !== null && coords?.latitude !== undefined && coords?.latitude !== "") {
@@ -66,28 +107,31 @@ export async function inspectTestImage(filename, coords = null) {
     formData.append("longitude", String(coords.longitude));
   }
 
-  const res = await fetch(`${API_BASE}/api/inspect`, {
-    method: "POST",
-    body: formData,
-  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspect`,
+    { method: "POST", body: formData, signal },
+    90000
+  );
 
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Inspection failed." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) during inspection.`);
+    throw new Error(await parseErrorDetail(res, "Inspection failed"));
   }
 
   return await res.json();
 }
 
-export async function fetchGeospatialInspections({
-  condition,
-  risk_level,
-  source_type,
-  defect_type,
-  date_from,
-  date_to,
-  limit = 200,
-} = {}) {
+export async function fetchGeospatialInspections(
+  {
+    condition,
+    risk_level,
+    source_type,
+    defect_type,
+    date_from,
+    date_to,
+    limit = 200,
+  } = {},
+  { signal } = {}
+) {
   const params = new URLSearchParams();
   params.set("limit", String(limit));
   if (condition && condition !== "ALL") params.set("condition", condition);
@@ -97,26 +141,32 @@ export async function fetchGeospatialInspections({
   if (date_from) params.set("date_from", date_from);
   if (date_to) params.set("date_to", date_to);
 
-  const res = await fetch(`${API_BASE}/api/inspections/geospatial?${params.toString()}`);
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspections/geospatial?${params.toString()}`,
+    { signal },
+    30000
+  );
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Failed to fetch geospatial inspections." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) fetching geospatial data.`);
+    throw new Error(await parseErrorDetail(res, "Failed to fetch geospatial inspections"));
   }
   return await res.json();
 }
 
-export async function fetchInspections({
-  limit = 15,
-  offset = 0,
-  condition,
-  risk_level,
-  source_type,
-  defect_type,
-  date_from,
-  date_to,
-  has_location,
-  include_summary = true,
-} = {}) {
+export async function fetchInspections(
+  {
+    limit = 15,
+    offset = 0,
+    condition,
+    risk_level,
+    source_type,
+    defect_type,
+    date_from,
+    date_to,
+    has_location,
+    include_summary = true,
+  } = {},
+  { signal } = {}
+) {
   const params = new URLSearchParams();
   params.set("limit", String(limit));
   params.set("offset", String(offset));
@@ -134,32 +184,41 @@ export async function fetchInspections({
     params.set("has_location", "false");
   }
 
-  const res = await fetch(`${API_BASE}/api/inspections?${params.toString()}`);
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspections?${params.toString()}`,
+    { signal },
+    30000
+  );
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Failed to fetch inspection history." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) fetching history.`);
+    throw new Error(await parseErrorDetail(res, "Failed to fetch inspection history"));
   }
   return await res.json();
 }
 
-export async function fetchInspectionById(inspectionId) {
-  const res = await fetch(`${API_BASE}/api/inspections/${encodeURIComponent(inspectionId)}`);
+export async function fetchInspectionById(inspectionId, { signal } = {}) {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspections/${encodeURIComponent(inspectionId)}`,
+    { signal },
+    20000
+  );
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Inspection record not found." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) loading inspection.`);
+    throw new Error(await parseErrorDetail(res, "Inspection record not found"));
   }
   return await res.json();
 }
 
-export async function fetchDeteriorationAnalysis({
-  condition,
-  risk_level,
-  source_type,
-  defect_type,
-  date_from,
-  date_to,
-  limit = 500,
-} = {}) {
+export async function fetchDeteriorationAnalysis(
+  {
+    condition,
+    risk_level,
+    source_type,
+    defect_type,
+    date_from,
+    date_to,
+    limit = 500,
+  } = {},
+  { signal } = {}
+) {
   const params = new URLSearchParams();
   params.set("limit", String(limit));
   if (condition && condition !== "ALL") params.set("condition", condition);
@@ -169,10 +228,13 @@ export async function fetchDeteriorationAnalysis({
   if (date_from) params.set("date_from", date_from);
   if (date_to) params.set("date_to", date_to);
 
-  const res = await fetch(`${API_BASE}/api/inspections/deterioration?${params.toString()}`);
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/inspections/deterioration?${params.toString()}`,
+    { signal },
+    30000
+  );
   if (!res.ok) {
-    const errJson = await res.json().catch(() => ({ detail: "Failed to load deterioration analysis." }));
-    throw new Error(errJson.detail || `Server error (${res.status}) loading deterioration analysis.`);
+    throw new Error(await parseErrorDetail(res, "Failed to load deterioration analysis"));
   }
   return await res.json();
 }

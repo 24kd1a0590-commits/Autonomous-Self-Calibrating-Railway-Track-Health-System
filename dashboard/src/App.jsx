@@ -117,22 +117,41 @@ function App() {
   const [historySummary, setHistorySummary] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
   const [historyFilters, setHistoryFilters] = useState(INITIAL_HISTORY_FILTERS);
 
   const [geoData, setGeoData] = useState(null);
   const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState(null);
   const [geoFilters, setGeoFilters] = useState(INITIAL_GEO_FILTERS);
 
   const [deteriorationData, setDeteriorationData] = useState(null);
   const [deteriorationLoading, setDeteriorationLoading] = useState(false);
+  const [deteriorationError, setDeteriorationError] = useState(null);
   const [deteriorationFilters, setDeteriorationFilters] = useState(INITIAL_DETERIORATION_FILTERS);
 
   const detailCacheRef = useRef(new Map());
   const filtersRef = useRef(INITIAL_HISTORY_FILTERS);
   const geoFiltersRef = useRef(INITIAL_GEO_FILTERS);
+  const geoDirtyRef = useRef(true);
   const deteriorationFiltersRef = useRef(INITIAL_DETERIORATION_FILTERS);
   const deteriorationDirtyRef = useRef(true);
   const geoCoordsRef = useRef({ latitude: "", longitude: "" });
+  const historyAbortRef = useRef(null);
+  const geoAbortRef = useRef(null);
+  const detAbortRef = useRef(null);
+  const activeTimersRef = useRef({ interval: null, timeout: null });
+
+  const cacheInspectionDetail = useCallback((record) => {
+    if (!record?.id) return;
+    const cache = detailCacheRef.current;
+    if (cache.has(record.id)) cache.delete(record.id);
+    cache.set(record.id, record);
+    if (cache.size > 50) {
+      const oldestKey = cache.keys().next().value;
+      cache.delete(oldestKey);
+    }
+  }, []);
 
   const handleGeoCoordsChange = useCallback((nextCoords) => {
     geoCoordsRef.current = nextCoords;
@@ -158,48 +177,77 @@ function App() {
   }, []);
 
   const loadGeospatialData = useCallback(async (filters = geoFiltersRef.current) => {
+    geoAbortRef.current?.abort();
+    const controller = new AbortController();
+    geoAbortRef.current = controller;
     setGeoLoading(true);
+    setGeoError(null);
     try {
-      const resp = await fetchGeospatialInspections(filters);
+      const resp = await fetchGeospatialInspections(filters, { signal: controller.signal });
+      geoDirtyRef.current = false;
       setGeoData(resp);
       return resp;
     } catch (err) {
-      console.error("Failed to fetch geospatial inspections:", err);
+      if (err?.name !== "AbortError") {
+        console.error("Failed to fetch geospatial inspections:", err);
+        setGeoError(err.message || "Failed to load geospatial inspection data.");
+      }
       return null;
     } finally {
-      setGeoLoading(false);
+      if (geoAbortRef.current === controller) {
+        setGeoLoading(false);
+      }
     }
   }, []);
 
   const loadDeteriorationData = useCallback(async (filters = deteriorationFiltersRef.current) => {
+    detAbortRef.current?.abort();
+    const controller = new AbortController();
+    detAbortRef.current = controller;
     setDeteriorationLoading(true);
+    setDeteriorationError(null);
     try {
-      const resp = await fetchDeteriorationAnalysis(filters);
+      const resp = await fetchDeteriorationAnalysis(filters, { signal: controller.signal });
       deteriorationDirtyRef.current = false;
       setDeteriorationData(resp);
       return resp;
     } catch (err) {
-      console.error("Failed to fetch deterioration analysis:", err);
+      if (err?.name !== "AbortError") {
+        console.error("Failed to fetch deterioration analysis:", err);
+        setDeteriorationError(err.message || "Failed to load deterioration analysis.");
+      }
       return null;
     } finally {
-      setDeteriorationLoading(false);
+      if (detAbortRef.current === controller) {
+        setDeteriorationLoading(false);
+      }
     }
   }, []);
 
   const loadHistoryPage = useCallback(async ({ offset = 0, append = false, filters = filtersRef.current } = {}) => {
+    if (!append) {
+      historyAbortRef.current?.abort();
+    }
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+
     if (append) {
       setHistoryLoadingMore(true);
     } else {
       setHistoryLoading(true);
     }
+    setHistoryError(null);
 
     try {
-      const resp = await fetchInspections({
-        limit: HISTORY_PAGE_SIZE,
-        offset,
-        include_summary: !append,
-        ...filters,
-      });
+      const resp = await fetchInspections(
+        {
+          limit: HISTORY_PAGE_SIZE,
+          offset,
+          include_summary: !append,
+          ...filters,
+        },
+        { signal: controller.signal }
+      );
 
       const incoming = resp.inspections || [];
       setHistoryTotal(Number(resp.total || 0));
@@ -217,19 +265,25 @@ function App() {
       }
       return resp;
     } catch (err) {
-      console.error("Failed to fetch inspection history:", err);
+      if (err?.name !== "AbortError") {
+        console.error("Failed to fetch inspection history:", err);
+        setHistoryError(err.message || "Failed to load inspection history.");
+      }
       return null;
     } finally {
-      setHistoryLoading(false);
-      setHistoryLoadingMore(false);
+      if (historyAbortRef.current === controller) {
+        setHistoryLoading(false);
+        setHistoryLoadingMore(false);
+      }
     }
   }, []);
 
   const recordCompletedInspection = useCallback((liveResult) => {
     if (!liveResult?.id) return;
-    detailCacheRef.current.set(liveResult.id, liveResult);
+    cacheInspectionDetail(liveResult);
     if (liveResult.persisted === false) return;
     deteriorationDirtyRef.current = true;
+    geoDirtyRef.current = true;
 
     setHistorySummary((prev) => {
       const nextCond = { ...(prev?.condition_counts || {}) };
@@ -251,10 +305,7 @@ function App() {
     const summaryEntry = buildSummaryEntry(liveResult);
     setHistoryItems((prev) => [summaryEntry, ...prev.filter((row) => row.id !== liveResult.id)]);
     setHistoryTotal((prev) => prev + 1);
-    if (liveResult.latitude != null && liveResult.longitude != null) {
-      loadGeospatialData(geoFiltersRef.current);
-    }
-  }, [loadGeospatialData, loadHistoryPage]);
+  }, [cacheInspectionDetail, loadHistoryPage]);
 
   // Run inspection for uploaded custom image file
   const handleRunLiveInspection = useCallback(async (file) => {
@@ -353,7 +404,7 @@ function App() {
 
     try {
       const detail = await fetchInspectionById(item.id);
-      detailCacheRef.current.set(item.id, detail);
+      cacheInspectionDetail(detail);
       setIsInspecting(false);
       setActiveStageIndex(8);
       setSelectedInspection(detail);
@@ -362,7 +413,7 @@ function App() {
     } catch (err) {
       setUploadError(err.message || `Failed to load stored inspection '${item.id}'.`);
     }
-  }, [runInspectionForDatasetImage]);
+  }, [cacheInspectionDetail, runInspectionForDatasetImage]);
 
   const handleHistoryFilterChange = useCallback((nextFilters) => {
     filtersRef.current = nextFilters;
@@ -389,10 +440,13 @@ function App() {
   }, [backendOnline, loadDeteriorationData]);
 
   useEffect(() => {
+    if (activeMode === "MAP" && backendOnline && geoDirtyRef.current) {
+      loadGeospatialData(geoFiltersRef.current);
+    }
     if (activeMode === "DETERIORATION" && backendOnline && deteriorationDirtyRef.current) {
       loadDeteriorationData(deteriorationFiltersRef.current);
     }
-  }, [activeMode, backendOnline, loadDeteriorationData]);
+  }, [activeMode, backendOnline, loadGeospatialData, loadDeteriorationData]);
 
   const handleLoadMoreHistory = useCallback(() => {
     if (historyLoadingMore || historyItems.length >= historyTotal) return;
@@ -416,7 +470,6 @@ function App() {
         const [imagesList, historyResp] = await Promise.all([
           fetchTestImages(),
           loadHistoryPage({ offset: 0, append: false, filters: INITIAL_HISTORY_FILTERS }),
-          loadGeospatialData(INITIAL_GEO_FILTERS),
         ]);
         if (!mounted) return;
         setTestImages(imagesList);
@@ -426,7 +479,7 @@ function App() {
           const latestDetail = await fetchInspectionById(persistedRows[0].id).catch(() => null);
           if (!mounted) return;
           if (latestDetail) {
-            detailCacheRef.current.set(latestDetail.id, latestDetail);
+            cacheInspectionDetail(latestDetail);
             setSelectedInspection(latestDetail);
             return;
           }
@@ -440,16 +493,26 @@ function App() {
     };
 
     initBackend();
-    const interval = setInterval(async () => {
+    const pollHealth = async () => {
+      if (document.hidden) return;
       const isOnline = await fetchHealth();
       if (mounted) setBackendOnline(isOnline);
-    }, 5000);
+    };
+    const interval = setInterval(pollHealth, 10000);
+    document.addEventListener("visibilitychange", pollHealth);
 
+    const timers = activeTimersRef.current;
     return () => {
       mounted = false;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", pollHealth);
+      historyAbortRef.current?.abort();
+      geoAbortRef.current?.abort();
+      detAbortRef.current?.abort();
+      if (timers.interval) clearInterval(timers.interval);
+      if (timers.timeout) clearTimeout(timers.timeout);
     };
-  }, [loadGeospatialData, loadHistoryPage, runInspectionForDatasetImage]);
+  }, [cacheInspectionDetail, loadHistoryPage, runInspectionForDatasetImage]);
 
   return (
     <div className="app-container">
@@ -506,6 +569,7 @@ function App() {
               total={historyTotal}
               loading={historyLoading}
               loadingMore={historyLoadingMore}
+              error={historyError}
               filters={historyFilters}
               onFilterChange={handleHistoryFilterChange}
               onLoadMore={handleLoadMoreHistory}
@@ -517,6 +581,7 @@ function App() {
           <RailwayMapSection
             geoData={geoData}
             loading={geoLoading}
+            error={geoError}
             filters={geoFilters}
             onFilterChange={handleGeoFilterChange}
             onSelectInspection={handleSelectHistoricalInspection}
@@ -528,6 +593,7 @@ function App() {
           <DeteriorationAnalysisPanel
             data={deteriorationData}
             loading={deteriorationLoading}
+            error={deteriorationError}
             filters={deteriorationFilters}
             onFilterChange={handleDeteriorationFilterChange}
             onSelectInspection={handleSelectHistoricalInspection}
@@ -549,6 +615,7 @@ function App() {
               total={historyTotal}
               loading={historyLoading}
               loadingMore={historyLoadingMore}
+              error={historyError}
               filters={historyFilters}
               onFilterChange={handleHistoryFilterChange}
               onLoadMore={handleLoadMoreHistory}
