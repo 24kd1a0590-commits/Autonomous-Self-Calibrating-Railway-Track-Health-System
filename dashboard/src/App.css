@@ -1999,3 +1999,415 @@ body {
     height: 400px;
   }
 }
+
+/* ==========================================================================
+   8. P2.3 HISTORICAL DETERIORATION & PREDICTIVE DECISION SUPPORT
+   ========================================================================== */
+.det-workspace-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.det-scope-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.det-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 0.55rem;
+}
+
+.det-kpi-card {
+  background: rgba(7, 10, 15, 0.85);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+
+  small {
+    font-size: 0.58rem;
+    color: var(--text-dim);
+  }
+
+  strong {
+    font-size: 0.95rem;
+  }
+}
+
+.det-notice-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  background: rgba(0, 240, 255, 0.06);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  border-radius: 6px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.det-notice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.det-empty-box {
+  padding: 1.5rem 0.85rem;
+  text-align: center;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.det-priority-panel,
+.det-timeline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.det-location-list,
+.det-drawer-stack,
+.det-steps-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.det-location-list {
+  max-height: 520px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.det-location-card {
+  background: rgba(7, 10, 15, 0.85);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  cursor: pointer;
+
+  &.card-selected {
+    border-color: var(--cyan);
+  }
+}
+
+.det-loc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.det-loc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.badge-muted-tag {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.det-loc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  font-size: 0.7rem;
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  small {
+    font-size: 0.56rem;
+    color: var(--text-dim);
+  }
+
+  em {
+    font-style: normal;
+  }
+}
+
+.det-advisory-box {
+  background: rgba(13, 19, 29, 0.9);
+  border-top: 1px solid var(--border-dim);
+  padding-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.det-advisory-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--cyan);
+}
+
+.det-reasons-list {
+  margin: 0;
+  padding-left: 1rem;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.det-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.2rem;
+}
+
+.det-disclaimer {
+  font-size: 0.62rem;
+  color: var(--text-dim);
+}
+
+.det-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  background: rgba(13, 19, 29, 0.9);
+  border: 1px solid var(--border-dim);
+  border-radius: 5px;
+}
+
+.det-step-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.det-step-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.68rem;
+
+  span {
+    color: var(--text-dim);
+  }
+}
+
+.det-step-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+  }
+}
+
+.det-untagged-box {
+  margin-top: 0.4rem;
+  padding: 0.65rem;
+  background: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+/* P2.4 Predictive Maintenance Intelligence & Scheduling Support */
+.det-intel-strip,
+.det-recommendations-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.det-intel-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.det-evidence-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.det-priority-dist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.55rem;
+}
+
+.det-priority-dist-card {
+  background: rgba(7, 10, 15, 0.85);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+
+  small {
+    font-size: 0.58rem;
+    color: var(--text-dim);
+  }
+
+  strong {
+    font-size: 0.92rem;
+  }
+}
+
+.det-dist-bar-track {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.det-dist-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.det-dist-pct {
+  font-size: 0.58rem;
+  color: var(--text-dim);
+}
+
+.det-engineering-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 5px;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.det-rec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 0.65rem;
+}
+
+.det-rec-card {
+  background: rgba(7, 10, 15, 0.88);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+
+  &.det-rec-urgent {
+    border-color: rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.05);
+  }
+}
+
+.det-rec-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.det-rec-coords {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.det-rec-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.det-rec-rationale {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.det-rec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.64rem;
+}
+
+.det-schedule-pill,
+.det-defect-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  background: rgba(0, 240, 255, 0.08);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  color: var(--text-main);
+}
+
+.det-defect-pill {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+
+  &.muted {
+    background: rgba(148, 163, 184, 0.1);
+    border-color: rgba(148, 163, 184, 0.25);
+    color: var(--text-dim);
+  }
+}
+
+.det-rec-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.det-loc-defects {
+  font-size: 0.64rem;
+  color: #fbbf24;
+}
+
+@media (max-width: 720px) {
+  .det-loc-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .det-rec-grid {
+    grid-template-columns: 1fr;
+  }
+}

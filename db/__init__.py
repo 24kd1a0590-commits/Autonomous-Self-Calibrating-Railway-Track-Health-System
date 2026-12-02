@@ -8,6 +8,7 @@ from .database import (
 )
 from .models import Base, DefectDetection, Inspection
 from .repository import (
+    get_deterioration_analytics,
     get_geospatial_analytics,
     get_inspection_by_id,
     list_inspections,
@@ -23,6 +24,7 @@ __all__ = [
     "Inspection",
     "create_engine_for_url",
     "create_session_factory",
+    "get_deterioration_analytics",
     "get_geospatial_analytics",
     "get_inspection_by_id",
     "init_db",

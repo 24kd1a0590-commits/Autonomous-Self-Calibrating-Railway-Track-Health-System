@@ -6,6 +6,7 @@ from typing import Optional
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import load_only, selectinload, sessionmaker
 
+from .deterioration import analyze_deterioration
 from .models import DefectDetection, Inspection
 
 # Scalar-only column projection for fast paginated inspection summaries.
@@ -373,6 +374,46 @@ def get_geospatial_analytics(
             "repeated_defect_hotspots": repeated_defect_hotspots,
             "high_risk_locations": high_risk_locations,
         }
+    finally:
+        session.close()
+
+
+def get_deterioration_analytics(
+    session_factory: sessionmaker,
+    base_url: str,
+    condition: Optional[str] = None,
+    risk_level: Optional[str] = None,
+    source_type: Optional[str] = None,
+    defect_type: Optional[str] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    limit: int = 500,
+) -> dict:
+    """Loads lightweight chronological inspection summaries and computes deterioration intelligence."""
+    session = session_factory()
+    try:
+        stmt = select(Inspection).options(load_only(*SUMMARY_COLUMNS))
+        filters = _build_inspection_filters(
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            defect_type=defect_type,
+            date_from=date_from,
+            date_to=date_to,
+            has_location=None,
+        )
+        for flt in filters:
+            stmt = stmt.where(flt)
+
+        # Fetch newest up to limit, then order oldest -> newest for chronological analysis.
+        records = list(
+            session.scalars(
+                stmt.order_by(Inspection.created_at.desc(), Inspection.id.desc()).limit(limit)
+            ).all()
+        )
+        records.reverse()
+        serialized = [serialize_inspection_summary(r, base_url) for r in records]
+        return analyze_deterioration(serialized)
     finally:
         session.close()
 

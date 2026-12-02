@@ -10,9 +10,11 @@ import DecisionSupportPanel from "./components/DecisionSupportPanel";
 import BatchOverview from "./components/BatchOverview";
 import InspectionHistoryTable from "./components/InspectionHistoryTable";
 import RailwayMapSection from "./components/RailwayMapSection";
+import DeteriorationAnalysisPanel from "./components/DeteriorationAnalysisPanel";
 import Footer from "./components/Footer";
 
 import {
+  fetchDeteriorationAnalysis,
   fetchGeospatialInspections,
   fetchHealth,
   fetchInspectionById,
@@ -35,6 +37,13 @@ const INITIAL_HISTORY_FILTERS = {
 };
 const INITIAL_GEO_FILTERS = {
   risk_level: "ALL",
+  defect_type: "ALL",
+  date_from: "",
+  date_to: "",
+};
+const INITIAL_DETERIORATION_FILTERS = {
+  risk_level: "ALL",
+  source_type: "ALL",
   defect_type: "ALL",
   date_from: "",
   date_to: "",
@@ -114,9 +123,15 @@ function App() {
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoFilters, setGeoFilters] = useState(INITIAL_GEO_FILTERS);
 
+  const [deteriorationData, setDeteriorationData] = useState(null);
+  const [deteriorationLoading, setDeteriorationLoading] = useState(false);
+  const [deteriorationFilters, setDeteriorationFilters] = useState(INITIAL_DETERIORATION_FILTERS);
+
   const detailCacheRef = useRef(new Map());
   const filtersRef = useRef(INITIAL_HISTORY_FILTERS);
   const geoFiltersRef = useRef(INITIAL_GEO_FILTERS);
+  const deteriorationFiltersRef = useRef(INITIAL_DETERIORATION_FILTERS);
+  const deteriorationDirtyRef = useRef(true);
   const geoCoordsRef = useRef({ latitude: "", longitude: "" });
 
   const handleGeoCoordsChange = useCallback((nextCoords) => {
@@ -153,6 +168,21 @@ function App() {
       return null;
     } finally {
       setGeoLoading(false);
+    }
+  }, []);
+
+  const loadDeteriorationData = useCallback(async (filters = deteriorationFiltersRef.current) => {
+    setDeteriorationLoading(true);
+    try {
+      const resp = await fetchDeteriorationAnalysis(filters);
+      deteriorationDirtyRef.current = false;
+      setDeteriorationData(resp);
+      return resp;
+    } catch (err) {
+      console.error("Failed to fetch deterioration analysis:", err);
+      return null;
+    } finally {
+      setDeteriorationLoading(false);
     }
   }, []);
 
@@ -199,6 +229,7 @@ function App() {
     if (!liveResult?.id) return;
     detailCacheRef.current.set(liveResult.id, liveResult);
     if (liveResult.persisted === false) return;
+    deteriorationDirtyRef.current = true;
 
     setHistorySummary((prev) => {
       const nextCond = { ...(prev?.condition_counts || {}) };
@@ -349,6 +380,20 @@ function App() {
     }
   }, [backendOnline, loadGeospatialData]);
 
+  const handleDeteriorationFilterChange = useCallback((nextFilters) => {
+    deteriorationFiltersRef.current = nextFilters;
+    setDeteriorationFilters(nextFilters);
+    if (backendOnline) {
+      loadDeteriorationData(nextFilters);
+    }
+  }, [backendOnline, loadDeteriorationData]);
+
+  useEffect(() => {
+    if (activeMode === "DETERIORATION" && backendOnline && deteriorationDirtyRef.current) {
+      loadDeteriorationData(deteriorationFiltersRef.current);
+    }
+  }, [activeMode, backendOnline, loadDeteriorationData]);
+
   const handleLoadMoreHistory = useCallback(() => {
     if (historyLoadingMore || historyItems.length >= historyTotal) return;
     loadHistoryPage({
@@ -476,6 +521,16 @@ function App() {
             onFilterChange={handleGeoFilterChange}
             onSelectInspection={handleSelectHistoricalInspection}
             activeInspectionId={selectedInspection?.id}
+            backendOnline={backendOnline}
+          />
+        ) : activeMode === "DETERIORATION" ? (
+          /* HISTORICAL DETERIORATION & DECISION SUPPORT MODE */
+          <DeteriorationAnalysisPanel
+            data={deteriorationData}
+            loading={deteriorationLoading}
+            filters={deteriorationFilters}
+            onFilterChange={handleDeteriorationFilterChange}
+            onSelectInspection={handleSelectHistoricalInspection}
             backendOnline={backendOnline}
           />
         ) : (

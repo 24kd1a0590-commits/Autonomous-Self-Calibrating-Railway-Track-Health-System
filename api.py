@@ -21,6 +21,7 @@ from PIL import Image, UnidentifiedImageError
 from main import run_pipeline, DEFAULT_MODEL
 from algorithms.track_detector import TrackDetector
 from db import (
+    get_deterioration_analytics,
     get_geospatial_analytics,
     get_inspection_by_id,
     init_db,
@@ -716,6 +717,45 @@ async def get_geospatial_inspections(
     except Exception:
         logger.exception("Failed to fetch geospatial inspection intelligence")
         raise HTTPException(status_code=500, detail="Failed to retrieve geospatial inspection data.")
+
+
+@app.get("/api/inspections/deterioration")
+async def get_deterioration_intelligence(
+    request: Request,
+    condition: Annotated[Optional[str], Query()] = None,
+    risk_level: Annotated[Optional[str], Query()] = None,
+    source_type: Annotated[Optional[str], Query()] = None,
+    defect_type: Annotated[Optional[str], Query()] = None,
+    date_from: Annotated[Optional[str], Query()] = None,
+    date_to: Annotated[Optional[str], Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+):
+    """Returns longitudinal health trends, same-location deterioration analysis, and maintenance priorities."""
+    parsed_from = _parse_date_filter(date_from, end_of_day=False)
+    parsed_to = _parse_date_filter(date_to, end_of_day=True)
+    if parsed_from is not None and parsed_to is not None and parsed_from > parsed_to:
+        raise HTTPException(status_code=400, detail="date_from cannot be later than date_to.")
+
+    base_url = resolve_base_url(request)
+    try:
+        session_factory = get_db_session_factory(request.app)
+        return await run_in_threadpool(
+            get_deterioration_analytics,
+            session_factory,
+            base_url=base_url,
+            condition=condition,
+            risk_level=risk_level,
+            source_type=source_type,
+            defect_type=defect_type,
+            date_from=parsed_from,
+            date_to=parsed_to,
+            limit=limit,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to compute deterioration analysis")
+        raise HTTPException(status_code=500, detail="Failed to retrieve deterioration analysis.")
 
 
 @app.get("/api/inspections/{inspection_id}")

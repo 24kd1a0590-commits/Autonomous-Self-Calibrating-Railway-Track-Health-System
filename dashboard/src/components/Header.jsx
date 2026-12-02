@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, History, MapPin, Radio } from 'lucide-react';
+import { Play, History, MapPin, TrendingDown, Radio } from 'lucide-react';
 
 export default function Header({ activeMode, onSwitchMode, backendOnline }) {
   return (
@@ -33,6 +33,12 @@ export default function Header({ activeMode, onSwitchMode, backendOnline }) {
             onClick={() => onSwitchMode('MAP')}
           >
             <MapPin size={13} /> RAILWAY MAP
+          </button>
+          <button 
+            className={`mode-tab-btn ${activeMode === 'DETERIORATION' ? 'active' : ''}`}
+            onClick={() => onSwitchMode('DETERIORATION')}
+          >
+            <TrendingDown size={13} /> DETERIORATION
           </button>
           <button 
             className={`mode-tab-btn ${activeMode === 'HISTORY' ? 'active' : ''}`}

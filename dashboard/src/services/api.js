@@ -150,3 +150,29 @@ export async function fetchInspectionById(inspectionId) {
   }
   return await res.json();
 }
+
+export async function fetchDeteriorationAnalysis({
+  condition,
+  risk_level,
+  source_type,
+  defect_type,
+  date_from,
+  date_to,
+  limit = 500,
+} = {}) {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (condition && condition !== "ALL") params.set("condition", condition);
+  if (risk_level && risk_level !== "ALL") params.set("risk_level", risk_level);
+  if (source_type && source_type !== "ALL") params.set("source_type", source_type);
+  if (defect_type && defect_type !== "ALL") params.set("defect_type", defect_type);
+  if (date_from) params.set("date_from", date_from);
+  if (date_to) params.set("date_to", date_to);
+
+  const res = await fetch(`${API_BASE}/api/inspections/deterioration?${params.toString()}`);
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => ({ detail: "Failed to load deterioration analysis." }));
+    throw new Error(errJson.detail || `Server error (${res.status}) loading deterioration analysis.`);
+  }
+  return await res.json();
+}
