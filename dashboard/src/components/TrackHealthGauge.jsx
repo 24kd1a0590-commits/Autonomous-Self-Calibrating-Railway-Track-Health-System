@@ -12,9 +12,9 @@ export default function TrackHealthGauge({ data }) {
   const percentage = Math.min(100, Math.max(0, thi));
   const strokeDashoffset = 283 - (283 * percentage) / 100;
 
-  const gaugeColor = thi >= 75 ? "#10b981" : 
-                     thi >= 60 ? "#3b82f6" : 
-                     thi >= 40 ? "#f59e0b" : "#ef4444";
+  const gaugeColor = thi >= 75 ? "#1f5e3b" : 
+                     thi >= 60 ? "#2e6089" : 
+                     thi >= 40 ? "#c47a0a" : "#a93226";
 
   return (
     <div className="panel gauge-panel">

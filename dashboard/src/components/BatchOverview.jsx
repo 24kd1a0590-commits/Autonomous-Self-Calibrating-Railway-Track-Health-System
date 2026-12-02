@@ -7,10 +7,10 @@ import Tooltip from './Tooltip';
 
 const CONDITION_ORDER = ['EXCELLENT', 'GOOD', 'MODERATE', 'POOR', 'CRITICAL'];
 const RISK_ORDER = [
-  { key: 'LOW', color: '#00f090' },
-  { key: 'MEDIUM', color: '#f59e0b' },
-  { key: 'HIGH', color: '#ff3b5c' },
-  { key: 'CRITICAL', color: '#dc2626' },
+  { key: 'LOW', color: '#1f5e3b' },
+  { key: 'MEDIUM', color: '#c47a0a' },
+  { key: 'HIGH', color: '#c2592b' },
+  { key: 'CRITICAL', color: '#a93226' },
 ];
 
 export default function BatchOverview({ summary = null, totalCount = 0, backendOnline = false }) {
@@ -53,11 +53,11 @@ export default function BatchOverview({ summary = null, totalCount = 0, backendO
           <div className="chart-container">
             <ResponsiveContainer width="100%" height={180}>
               <BarChart data={activeConditionData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#182232" />
-                <XAxis dataKey="name" stroke="#6b7280" tick={{ fontSize: 10 }} />
-                <YAxis stroke="#6b7280" tick={{ fontSize: 10 }} />
-                <RechartsTooltip contentStyle={{ backgroundColor: "#0e131f", borderColor: "#1e283a", color: "#f3f4f6" }} />
-                <Bar dataKey="value" fill="#00f0ff" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2dcd0" />
+                <XAxis dataKey="name" stroke="#757e78" tick={{ fontSize: 10 }} />
+                <YAxis stroke="#757e78" tick={{ fontSize: 10 }} />
+                <RechartsTooltip contentStyle={{ backgroundColor: "#ffffff", borderColor: "#ddd6c8", color: "#1d2420", fontSize: "12px" }} />
+                <Bar dataKey="value" fill="#2e6089" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -82,7 +82,7 @@ export default function BatchOverview({ summary = null, totalCount = 0, backendO
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <RechartsTooltip contentStyle={{ backgroundColor: "#0e131f", borderColor: "#1e283a", color: "#f3f4f6" }} />
+                <RechartsTooltip contentStyle={{ backgroundColor: "#ffffff", borderColor: "#ddd6c8", color: "#1d2420", fontSize: "12px" }} />
               </PieChart>
             </ResponsiveContainer>
 

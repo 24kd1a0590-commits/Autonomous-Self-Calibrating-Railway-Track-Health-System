@@ -430,19 +430,19 @@ export default function DeteriorationAnalysisPanel({
             ) : (
               <ResponsiveContainer width="100%" height={210}>
                 <LineChart data={chartSeries}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#182232" />
-                  <XAxis dataKey="label" stroke="#6b7280" tick={{ fontSize: 10 }} />
-                  <YAxis domain={[0, 100]} stroke="#6b7280" tick={{ fontSize: 10 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2dcd0" />
+                  <XAxis dataKey="label" stroke="#757e78" tick={{ fontSize: 10 }} />
+                  <YAxis domain={[0, 100]} stroke="#757e78" tick={{ fontSize: 10 }} />
                   <RechartsTooltip
-                    contentStyle={{ backgroundColor: '#0e131f', borderColor: '#1e283a', color: '#f3f4f6', fontSize: '11px' }}
+                    contentStyle={{ backgroundColor: '#ffffff', borderColor: '#ddd6c8', color: '#1d2420', fontSize: '11px' }}
                     formatter={(value, name) => [value, name === 'thi' ? 'THI' : 'Reliability (%)']}
                     labelFormatter={(label, payload) => {
                       const row = payload?.[0]?.payload;
                       return row ? `${row.id} (${row.gpsNote})` : label;
                     }}
                   />
-                  <Line type="monotone" dataKey="thi" stroke="#00f0ff" strokeWidth={2.5} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="reliability" stroke="#00f090" strokeWidth={2} strokeDasharray="4 3" dot={{ r: 2.5 }} />
+                  <Line type="monotone" dataKey="thi" stroke="#1f5e3b" strokeWidth={2.5} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="reliability" stroke="#2e6089" strokeWidth={2} strokeDasharray="4 3" dot={{ r: 2.5 }} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -459,18 +459,18 @@ export default function DeteriorationAnalysisPanel({
             ) : (
               <ResponsiveContainer width="100%" height={210}>
                 <BarChart data={chartSeries}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#182232" />
-                  <XAxis dataKey="label" stroke="#6b7280" tick={{ fontSize: 10 }} />
-                  <YAxis allowDecimals={false} stroke="#6b7280" tick={{ fontSize: 10 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2dcd0" />
+                  <XAxis dataKey="label" stroke="#757e78" tick={{ fontSize: 10 }} />
+                  <YAxis allowDecimals={false} stroke="#757e78" tick={{ fontSize: 10 }} />
                   <RechartsTooltip
-                    contentStyle={{ backgroundColor: '#0e131f', borderColor: '#1e283a', color: '#f3f4f6', fontSize: '11px' }}
+                    contentStyle={{ backgroundColor: '#ffffff', borderColor: '#ddd6c8', color: '#1d2420', fontSize: '11px' }}
                     formatter={(value) => [value, 'Defects']}
                     labelFormatter={(label, payload) => {
                       const row = payload?.[0]?.payload;
                       return row ? `${row.id} • ${row.risk_level} (${row.gpsNote})` : label;
                     }}
                   />
-                  <Bar dataKey="defects" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="defects" fill="#c2592b" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -543,7 +543,10 @@ export default function DeteriorationAnalysisPanel({
                   </div>
 
                   <h3 className="det-rec-title">{rec.title}</h3>
-                  <p className="det-rec-rationale">{rec.rationale}</p>
+                  <details className="det-details-toggle">
+                    <summary>Why recommended</summary>
+                    <p className="det-rec-rationale" style={{ marginTop: '0.25rem' }}>{rec.rationale}</p>
+                  </details>
 
                   <div className="det-rec-meta font-mono">
                     <span className="det-schedule-pill">
@@ -699,11 +702,14 @@ export default function DeteriorationAnalysisPanel({
                           DEFECT CATEGORIES: {loc.defect_categories.join(', ')}
                         </div>
                       )}
-                      <ul className="det-reasons-list">
-                        {(loc.reasons || []).map((reason, rIdx) => (
-                          <li key={rIdx}>{reason}</li>
-                        ))}
-                      </ul>
+                      <details className="det-details-toggle" onClick={(e) => e.stopPropagation()}>
+                        <summary>Inspection evidence ({(loc.reasons || []).length})</summary>
+                        <ul className="det-reasons-list" style={{ marginTop: '0.25rem' }}>
+                          {(loc.reasons || []).map((reason, rIdx) => (
+                            <li key={rIdx}>{reason}</li>
+                          ))}
+                        </ul>
+                      </details>
                       <div className="det-card-footer">
                         <span className="det-disclaimer">{loc.disclaimer}</span>
                         <button

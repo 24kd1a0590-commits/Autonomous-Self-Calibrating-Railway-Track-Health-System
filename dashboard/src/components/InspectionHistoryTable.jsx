@@ -2,6 +2,7 @@ import React, { useState, useMemo, memo } from 'react';
 import { ChevronDown, ChevronUp, History, RotateCcw } from 'lucide-react';
 import { allInspections } from '../data/inspectionData';
 import Tooltip from './Tooltip';
+import { resolveMediaUrl } from '../services/api';
 import { getTHI, getReliabilityScore, getDefectCount } from '../utils/formatters';
 
 const DEFAULT_FILTERS = {
@@ -34,14 +35,26 @@ const HistoryRow = memo(function HistoryRow({ item, isSelected, onSelectInspecti
         : 'text-cyan';
   const riskClass = risk === 'LOW' ? 'badge-good' : risk === 'MEDIUM' ? 'badge-warning' : 'badge-critical';
 
+  const thumbUrl = resolveMediaUrl(item.annotated_url || item.original_url);
+
   return (
     <tr
       className={`table-row-item ${isSelected ? 'row-selected' : ''}`}
       onClick={() => onSelectInspection(item)}
     >
       <td className="col-image font-mono">
-        {isSelected && <span className="active-cyan-dot">●</span>}
-        {item.shortName || item.filename || item.image || item.id}
+        <span className="history-thumb-wrap">
+          {thumbUrl && (
+            <img
+              src={thumbUrl}
+              alt={item.shortName || item.filename || 'Track'}
+              className="history-thumb-img"
+              loading="lazy"
+            />
+          )}
+          {isSelected && <span className="active-cyan-dot">●</span>}
+          <span>{item.shortName || item.filename || item.image || item.id}</span>
+        </span>
       </td>
       <td className="col-meta font-mono">{sourceLabel}</td>
       <td className="col-meta font-mono">{timestampLabel}</td>

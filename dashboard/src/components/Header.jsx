@@ -6,19 +6,16 @@ export default function Header({ activeMode, onSwitchMode, backendOnline }) {
     <header className="topbar">
       <div className="brand">
         <div className="brand-titles">
-          <h1 className="brand-name">AUTONOMOUS SELF-CALIBRATING</h1>
-          <span className="brand-sub">RAILWAY TRACK HEALTH INTELLIGENCE</span>
-          <p className="brand-tagline">
-            AI-powered railway inspection with adaptive image calibration, defect detection and health assessment.
-          </p>
+          <h1 className="brand-name">RAILWAY TRACK HEALTH</h1>
+          <span className="brand-sub">INSPECTION &amp; MAINTENANCE INTELLIGENCE</span>
         </div>
       </div>
 
       <div className="topbar-right">
         <div className={`system-status ${backendOnline ? 'online' : 'offline'}`}>
-          <Radio size={14} className={backendOnline ? 'pulse-icon text-cyan' : 'text-muted'} />
+          <Radio size={14} className={backendOnline ? 'text-emerald' : 'text-muted'} />
           <span className="status-dot"></span>
-          <span className="status-text">{backendOnline ? 'SYSTEM ONLINE' : 'SYSTEM OFFLINE'}</span>
+          <span className="status-text">{backendOnline ? 'ONLINE' : 'OFFLINE'}</span>
         </div>
 
         <div className="mode-switcher-container">

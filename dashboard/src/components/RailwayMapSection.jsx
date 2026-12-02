@@ -25,10 +25,10 @@ const DEFAULT_CENTER = [20.5937, 78.9629];
 const DEFAULT_ZOOM = 4;
 
 const RISK_STYLE_MAP = {
-  LOW: { color: '#00f090', fillColor: '#00f090', radius: 8, weight: 2, fillOpacity: 0.78 },
-  MEDIUM: { color: '#f59e0b', fillColor: '#f59e0b', radius: 10, weight: 2.5, fillOpacity: 0.8 },
-  HIGH: { color: '#ff3b5c', fillColor: '#ff3b5c', radius: 12, weight: 3, fillOpacity: 0.86 },
-  CRITICAL: { color: '#ff1f4b', fillColor: '#ff1f4b', radius: 14, weight: 3.5, fillOpacity: 0.9 },
+  LOW: { color: '#1f5e3b', fillColor: '#1f5e3b', radius: 8, weight: 2, fillOpacity: 0.78 },
+  MEDIUM: { color: '#c47a0a', fillColor: '#c47a0a', radius: 10, weight: 2.5, fillOpacity: 0.8 },
+  HIGH: { color: '#c2592b', fillColor: '#c2592b', radius: 12, weight: 3, fillOpacity: 0.86 },
+  CRITICAL: { color: '#a93226', fillColor: '#a93226', radius: 14, weight: 3.5, fillOpacity: 0.9 },
 };
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -216,13 +216,13 @@ export default function RailwayMapSection({
 
           <div className="gis-legend-row font-mono">
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#00f090' }} /> LOW
+              <span className="legend-dot" style={{ backgroundColor: '#1f5e3b' }} /> LOW
             </span>
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#f59e0b' }} /> MEDIUM
+              <span className="legend-dot" style={{ backgroundColor: '#c47a0a' }} /> MEDIUM
             </span>
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#ff3b5c' }} /> HIGH / CRITICAL
+              <span className="legend-dot" style={{ backgroundColor: '#a93226' }} /> HIGH / CRITICAL
             </span>
             <button
               type="button"

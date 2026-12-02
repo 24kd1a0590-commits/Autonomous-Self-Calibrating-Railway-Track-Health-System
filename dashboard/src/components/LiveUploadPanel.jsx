@@ -207,10 +207,10 @@ export default function LiveUploadPanel({
           </div>
         )}
 
-        {/* Dataset Image Dropdown Selector */}
+        {/* Dataset Image Dropdown Selector & Real Track Thumbnails */}
         <div className="dataset-selector-box" style={{ marginBottom: '12px' }}>
-          <label className="dataset-label font-mono flex-center-gap" style={{ fontSize: '11px', color: '#00f0ff', marginBottom: '4px', display: 'block' }}>
-            <ImageIcon size={13} /> SELECT FROM TEST DATASET ({testImages.length} IMAGES AVAILABLE):
+          <label className="dataset-label font-mono flex-center-gap" style={{ fontSize: '11px', color: 'var(--steel)', marginBottom: '4px', display: 'flex' }}>
+            <ImageIcon size={13} /> TEST DATASET ({testImages.length} TRACK IMAGES)
           </label>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <select 
@@ -221,9 +221,9 @@ export default function LiveUploadPanel({
               style={{
                 flex: 1,
                 minWidth: 0,
-                backgroundColor: '#0a0f1d',
-                color: '#38bdf8',
-                border: '1px solid #1e293b',
+                backgroundColor: 'var(--bg-input)',
+                color: 'var(--text-main)',
+                border: '1px solid var(--border-dim)',
                 borderRadius: '6px',
                 padding: '8px 12px',
                 fontSize: '12px',
@@ -240,7 +240,7 @@ export default function LiveUploadPanel({
             {selectedTestImage && !selectedFile && (
               <button
                 type="button"
-                className="btn-run-inspection"
+                className="btn-run-primary"
                 style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}
                 onClick={() => onSelectTestImage(selectedTestImage)}
                 disabled={isInspecting || !backendOnline}
@@ -249,6 +249,34 @@ export default function LiveUploadPanel({
               </button>
             )}
           </div>
+
+          {testImages.length > 0 && (
+            <div className="dataset-thumb-strip" style={{ marginTop: '8px' }}>
+              {testImages.slice(0, 8).map((img) => {
+                const thumbSrc = resolveMediaUrl(img.url);
+                const isSelected = selectedTestImage === img.filename;
+                return (
+                  <button
+                    key={img.filename}
+                    type="button"
+                    className={`dataset-thumb-btn ${isSelected ? 'selected' : ''}`}
+                    onClick={() => {
+                      setSelectedTestImage(img.filename);
+                      setSelectedFile(null);
+                      setImagePreview(null);
+                      setShowLocalPreview(false);
+                      onSelectTestImage(img.filename);
+                    }}
+                    disabled={isInspecting || !backendOnline}
+                    title={`Inspect ${img.filename}`}
+                  >
+                    {thumbSrc && <img src={thumbSrc} alt={img.shortName || img.filename} loading="lazy" />}
+                    <span className="font-mono">{img.shortName || img.filename}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {!selectedFile ? (

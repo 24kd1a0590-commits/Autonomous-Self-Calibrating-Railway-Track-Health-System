@@ -1,27 +1,33 @@
 /* ==========================================================================
-   RAILWAY TRACK HEALTH — INDUSTRIAL AI CONTROL CENTER STYLES
+   RAILWAY TRACK HEALTH — COMMERCIAL INFRASTRUCTURE MONITORING THEME
    ========================================================================== */
 
 :root {
-  --bg-dark: #070a0f;
-  --bg-panel: #0d121c;
-  --bg-panel-hover: #121826;
-  --bg-input: #151c2c;
+  --bg-dark: #f5f2eb;
+  --bg-panel: #ffffff;
+  --bg-panel-hover: #faf8f4;
+  --bg-input: #efece4;
+  --bg-subtle: #f9f7f2;
 
-  --border-dim: #1a2336;
-  --border-cyan: rgba(0, 240, 255, 0.3);
-  --border-cyan-glow: 0 0 12px rgba(0, 240, 255, 0.15);
+  --border-dim: #ddd6c8;
+  --border-strong: #c7beb0;
+  --border-cyan: rgba(46, 96, 137, 0.35);
+  --border-cyan-glow: 0 1px 3px rgba(29, 36, 32, 0.08);
 
-  --text-main: #f8fafc;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text-main: #1d2420;
+  --text-muted: #4e5852;
+  --text-dim: #757e78;
 
-  --cyan: #00f0ff;
-  --blue: #38bdf8;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --ruby: #ef4444;
-  --purple: #a855f7;
+  --forest: #1f5e3b;
+  --sage: #5a8268;
+  --steel: #2e6089;
+  --cyan: #2e6089;
+  --blue: #2e6089;
+  --emerald: #1f5e3b;
+  --amber: #c47a0a;
+  --terracotta: #c2592b;
+  --ruby: #a93226;
+  --purple: #6b4f8c;
 
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', Consolas, monospace;
@@ -41,12 +47,12 @@ body {
 }
 
 .app-container {
-  max-width: 1540px;
+  max-width: 1520px;
   margin: 0 auto;
-  padding: 1rem 1.25rem;
+  padding: 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.15rem;
   background-color: var(--bg-dark);
   min-height: 100vh;
 }
@@ -54,16 +60,16 @@ body {
 .dashboard-body {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.15rem;
 }
 
 /* Common Panel Styling */
 .panel {
   background: var(--bg-panel);
   border: 1px solid var(--border-dim);
-  border-radius: 10px;
-  padding: 1rem 1.25rem;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  border-radius: 8px;
+  padding: 1.1rem 1.3rem;
+  box-shadow: 0 1px 3px rgba(29, 36, 32, 0.05), 0 1px 2px rgba(29, 36, 32, 0.04);
   position: relative;
   overflow: hidden;
 }
@@ -102,9 +108,9 @@ body {
 
 /* Status Badges */
 .badge-good {
-  background: rgba(16, 185, 129, 0.15);
+  background: rgba(31, 94, 59, 0.1);
   color: var(--emerald);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border: 1px solid rgba(31, 94, 59, 0.28);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   font-size: 0.65rem;
@@ -113,9 +119,9 @@ body {
 }
 
 .badge-warning {
-  background: rgba(245, 158, 11, 0.15);
+  background: rgba(196, 122, 10, 0.12);
   color: var(--amber);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  border: 1px solid rgba(196, 122, 10, 0.28);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   font-size: 0.65rem;
@@ -124,9 +130,9 @@ body {
 }
 
 .badge-critical {
-  background: rgba(239, 68, 68, 0.15);
+  background: rgba(169, 50, 38, 0.1);
   color: var(--ruby);
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  border: 1px solid rgba(169, 50, 38, 0.28);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   font-size: 0.65rem;
@@ -135,9 +141,9 @@ body {
 }
 
 .badge-cyan {
-  background: rgba(0, 240, 255, 0.15);
+  background: rgba(46, 96, 137, 0.12);
   color: var(--cyan);
-  border: 1px solid rgba(0, 240, 255, 0.3);
+  border: 1px solid rgba(46, 96, 137, 0.3);
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   font-size: 0.65rem;
@@ -179,7 +185,7 @@ body {
   bottom: 125%;
   left: 50%;
   transform: translateX(-50%);
-  background: #0e1626;
+  background: #efece4;
   color: #f8fafc;
   border: 1px solid var(--border-cyan);
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
@@ -294,7 +300,7 @@ body {
 
 .mode-switcher-container {
   display: flex;
-  background: #070a0f;
+  background: #f5f2eb;
   padding: 3px;
   border-radius: 6px;
   border: 1px solid var(--border-dim);
@@ -317,9 +323,9 @@ body {
   &:hover { color: #ffffff; }
 
   &.active {
-    background: var(--cyan);
-    color: #070a0f;
-    box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+    background: var(--forest);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(29, 36, 32, 0.14);
   }
 }
 
@@ -332,15 +338,15 @@ body {
   letter-spacing: 0.05em;
 
   &.online {
-    background: rgba(16, 185, 129, 0.15);
+    background: rgba(31, 94, 59, 0.1);
     color: var(--emerald);
-    border: 1px solid rgba(16, 185, 129, 0.3);
+    border: 1px solid rgba(31, 94, 59, 0.28);
   }
 
   &.offline {
-    background: rgba(239, 68, 68, 0.15);
+    background: rgba(169, 50, 38, 0.1);
     color: var(--ruby);
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    border: 1px solid rgba(169, 50, 38, 0.28);
   }
 }
 
@@ -360,7 +366,7 @@ body {
 }
 
 .compact-dropzone {
-  border: 2px dashed rgba(0, 240, 255, 0.3);
+  border: 2px dashed rgba(46, 96, 137, 0.3);
   background: rgba(7, 10, 15, 0.6);
   border-radius: 8px;
   padding: 2.5rem 1rem;
@@ -372,8 +378,8 @@ body {
 
   &:hover, &.drag-over {
     border-color: var(--cyan);
-    background: rgba(0, 240, 255, 0.05);
-    box-shadow: inset 0 0 15px rgba(0, 240, 255, 0.1);
+    background: rgba(46, 96, 137, 0.05);
+    box-shadow: inset 0 0 15px rgba(46, 96, 137, 0.09);
   }
 }
 
@@ -411,7 +417,7 @@ body {
 
 /* Selected File Card */
 .selected-file-card {
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 8px;
   padding: 1rem;
@@ -456,7 +462,7 @@ body {
 .btn-run-inspection {
   flex: 1;
   background: var(--cyan);
-  color: #070a0f;
+  color: #f5f2eb;
   border: none;
   font-size: 0.75rem;
   font-weight: 900;
@@ -468,11 +474,11 @@ body {
   justify-content: center;
   gap: 0.4rem;
   transition: all 0.2s ease;
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.3);
+  box-shadow: 0 0 12px rgba(46, 96, 137, 0.3);
 
   &:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 0 18px rgba(0, 240, 255, 0.5);
+    box-shadow: 0 0 18px rgba(31, 94, 59, 0.35);
   }
 
   &:disabled {
@@ -483,9 +489,9 @@ body {
 }
 
 .btn-clear-action {
-  background: rgba(239, 68, 68, 0.15);
+  background: rgba(169, 50, 38, 0.1);
   color: var(--ruby);
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  border: 1px solid rgba(169, 50, 38, 0.28);
   font-size: 0.7rem;
   font-weight: 800;
   padding: 0.5rem 0.75rem;
@@ -510,7 +516,7 @@ body {
 }
 
 .upload-error-banner {
-  background: rgba(239, 68, 68, 0.15);
+  background: rgba(169, 50, 38, 0.1);
   border: 1px solid var(--ruby);
   color: var(--ruby);
   padding: 0.45rem 0.75rem;
@@ -536,7 +542,7 @@ body {
 
 .view-tabs {
   display: flex;
-  background: #070a0f;
+  background: #f5f2eb;
   padding: 3px;
   border-radius: 6px;
   border: 1px solid var(--border-dim);
@@ -555,7 +561,7 @@ body {
 
   &.active {
     background: var(--cyan);
-    color: #070a0f;
+    color: #f5f2eb;
   }
 }
 
@@ -571,16 +577,16 @@ body {
   padding: 0.25rem 0.55rem;
   border-radius: 4px;
 
-  &.chip-cyan { background: rgba(0, 240, 255, 0.15); color: var(--cyan); border: 1px solid rgba(0, 240, 255, 0.3); }
-  &.chip-emerald { background: rgba(16, 185, 129, 0.15); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
-  &.chip-ruby { background: rgba(239, 68, 68, 0.15); color: var(--ruby); border: 1px solid rgba(239, 68, 68, 0.3); }
+  &.chip-cyan { background: rgba(46, 96, 137, 0.12); color: var(--cyan); border: 1px solid rgba(46, 96, 137, 0.3); }
+  &.chip-emerald { background: rgba(31, 94, 59, 0.1); color: var(--emerald); border: 1px solid rgba(31, 94, 59, 0.28); }
+  &.chip-ruby { background: rgba(169, 50, 38, 0.1); color: var(--ruby); border: 1px solid rgba(169, 50, 38, 0.28); }
   &.chip-blue { background: rgba(56, 189, 248, 0.15); color: var(--blue); border: 1px solid rgba(56, 189, 248, 0.3); }
 }
 
 .main-image-viewport {
   width: 100%;
   height: 320px;
-  background: #05070a;
+  background: #efece4;
   border-radius: 8px;
   border: 1px solid var(--border-dim);
   overflow: hidden;
@@ -633,7 +639,7 @@ body {
 .pipeline-node-card {
   flex: 1;
   min-width: 110px;
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.5rem 0.6rem;
@@ -643,12 +649,12 @@ body {
   transition: all 0.2s ease;
 
   &.done-node {
-    border-color: rgba(16, 185, 129, 0.3);
+    border-color: rgba(31, 94, 59, 0.28);
   }
 
   &.active-node {
     border-color: var(--cyan);
-    box-shadow: 0 0 12px rgba(0, 240, 255, 0.3);
+    box-shadow: 0 0 12px rgba(46, 96, 137, 0.3);
     animation: node-pulse 0.8s infinite alternate;
   }
 }
@@ -727,7 +733,7 @@ body {
   transition: border-color 0.2s ease;
 
   &:hover {
-    border-color: rgba(0, 240, 255, 0.3);
+    border-color: rgba(46, 96, 137, 0.3);
   }
 }
 
@@ -955,7 +961,7 @@ body {
 .img-frame-thumb {
   width: 100%;
   height: 110px;
-  background: #05070a;
+  background: #efece4;
   border-radius: 6px;
   border: 1px solid var(--border-dim);
   overflow: hidden;
@@ -972,7 +978,7 @@ body {
 
 .glow-border-cyan {
   border-color: var(--cyan);
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+  box-shadow: 0 0 10px rgba(46, 96, 137, 0.18);
 }
 
 .thumb-placeholder {
@@ -991,7 +997,7 @@ body {
 .adapt-pill {
   font-size: 0.58rem;
   font-weight: 900;
-  background: rgba(0, 240, 255, 0.15);
+  background: rgba(46, 96, 137, 0.12);
   color: var(--cyan);
   padding: 0.1rem 0.35rem;
   border-radius: 3px;
@@ -1019,9 +1025,9 @@ body {
 }
 
 .op-chip {
-  background: rgba(0, 240, 255, 0.1);
+  background: rgba(46, 96, 137, 0.09);
   color: var(--cyan);
-  border: 1px solid rgba(0, 240, 255, 0.25);
+  border: 1px solid rgba(46, 96, 137, 0.22);
   font-size: 0.62rem;
   font-weight: 800;
   padding: 0.2rem 0.45rem;
@@ -1040,7 +1046,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.65rem 0.85rem;
@@ -1066,7 +1072,7 @@ body {
 .rel-progress-bar-large {
   width: 100%;
   height: 8px;
-  background: #141c2b;
+  background: #e8e3d9;
   border-radius: 4px;
   overflow: hidden;
 }
@@ -1109,7 +1115,7 @@ body {
 .bar-track {
   flex: 1;
   height: 6px;
-  background: #070a0f;
+  background: #f5f2eb;
   border-radius: 3px;
   overflow: hidden;
 }
@@ -1141,7 +1147,7 @@ body {
 }
 
 .inconclusive-banner {
-  background: rgba(245, 158, 11, 0.15);
+  background: rgba(196, 122, 10, 0.12);
   border: 1px solid var(--amber);
   color: var(--amber);
   padding: 0.5rem 0.75rem;
@@ -1177,7 +1183,7 @@ body {
   align-items: center;
   gap: 0.35rem;
   font-size: 0.72rem;
-  background: #070a0f;
+  background: #f5f2eb;
   padding: 0.2rem 0.55rem;
   border-radius: 4px;
   border: 1px solid var(--border-dim);
@@ -1197,7 +1203,7 @@ body {
 .defect-annotated-frame {
   width: 100%;
   height: 110px;
-  background: #05070a;
+  background: #efece4;
   border-radius: 6px;
   overflow: hidden;
   border: 1px solid var(--border-dim);
@@ -1231,7 +1237,7 @@ body {
 }
 
 .decision-cell {
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.6rem 0.75rem;
@@ -1264,7 +1270,7 @@ body {
 }
 
 .action-recommendation-badge {
-  background: rgba(0, 240, 255, 0.15);
+  background: rgba(46, 96, 137, 0.12);
   color: var(--cyan);
   border: 1px solid var(--cyan);
   padding: 0.45rem 0.75rem;
@@ -1297,10 +1303,10 @@ body {
 .count-badge {
   font-size: 0.65rem;
   color: var(--cyan);
-  background: rgba(0, 240, 255, 0.1);
+  background: rgba(46, 96, 137, 0.09);
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
-  border: 1px solid rgba(0, 240, 255, 0.2);
+  border: 1px solid rgba(46, 96, 137, 0.18);
 }
 
 .history-header-actions {
@@ -1315,7 +1321,7 @@ body {
 }
 
 .filter-pill-btn {
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   color: var(--text-muted);
   font-size: 0.65rem;
@@ -1326,12 +1332,12 @@ body {
 
   &.active {
     background: var(--cyan);
-    color: #070a0f;
+    color: #f5f2eb;
   }
 }
 
 .btn-toggle-history {
-  background: rgba(0, 240, 255, 0.15);
+  background: rgba(46, 96, 137, 0.12);
   color: var(--cyan);
   border: 1px solid var(--border-cyan);
   font-size: 0.7rem;
@@ -1344,7 +1350,7 @@ body {
   gap: 0.35rem;
 
   &:hover {
-    background: rgba(0, 240, 255, 0.25);
+    background: rgba(46, 96, 137, 0.22);
   }
 }
 
@@ -1384,7 +1390,7 @@ body {
   transition: background 0.15s ease;
 
   &:hover {
-    background: rgba(0, 240, 255, 0.05);
+    background: rgba(46, 96, 137, 0.05);
   }
 
   &.row-selected {
@@ -1426,7 +1432,7 @@ body {
 }
 
 .chart-card {
-  background: #070a0f;
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 8px;
   padding: 0.85rem;
@@ -1548,7 +1554,7 @@ body {
 
   select,
   input {
-    background: #0d131d;
+    background: #faf8f4;
     border: 1px solid var(--border-dim);
     color: var(--text-primary, #e5e7eb);
     font-size: 0.68rem;
@@ -1600,7 +1606,7 @@ body {
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    background: rgba(0, 240, 255, 0.25);
+    background: rgba(46, 96, 137, 0.22);
   }
 
   &:disabled {
@@ -1656,7 +1662,7 @@ body {
 }
 
 .geo-clear-btn {
-  background: #0d131d;
+  background: #faf8f4;
   color: var(--text-dim);
   border: 1px solid var(--border-dim);
 }
@@ -1678,7 +1684,7 @@ body {
   }
 
   input {
-    background: #0d131d;
+    background: #faf8f4;
     border: 1px solid var(--border-dim);
     color: var(--text-primary, #e5e7eb);
     border-radius: 4px;
@@ -1745,7 +1751,7 @@ body {
   padding: 0.25rem 0.55rem;
   border-radius: 4px;
   border: 1px solid var(--border-dim);
-  background: rgba(7, 10, 15, 0.85);
+  background: #faf8f4;
   color: var(--text-muted);
 
   &.kpi-warn {
@@ -1782,7 +1788,7 @@ body {
 .railway-leaflet-map {
   width: 100%;
   height: 100%;
-  background: #070a0f;
+  background: #f5f2eb;
 }
 
 .gis-dark-tiles {
@@ -1898,7 +1904,7 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.45rem 0.6rem;
-  background: rgba(13, 19, 29, 0.9);
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 5px;
   font-size: 0.68rem;
@@ -1937,7 +1943,7 @@ body {
   justify-content: space-between;
   font-size: 0.72rem;
   font-weight: 800;
-  color: #00f0ff;
+  color: #2e6089;
 }
 
 .gis-popup-grid {
@@ -1966,8 +1972,8 @@ body {
 }
 
 .gis-btn-primary {
-  background: #00f0ff;
-  color: #070a0f;
+  background: var(--forest);
+  color: #ffffff;
   border: none;
 }
 
@@ -1985,7 +1991,7 @@ body {
 
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
-  background: #0d131d !important;
+  background: #faf8f4 !important;
   color: #e5e7eb !important;
   border: 1px solid #1e293b;
 }
@@ -2022,7 +2028,7 @@ body {
 }
 
 .det-kpi-card {
-  background: rgba(7, 10, 15, 0.85);
+  background: #faf8f4;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.5rem 0.7rem;
@@ -2045,8 +2051,8 @@ body {
   align-items: flex-start;
   gap: 0.55rem;
   padding: 0.55rem 0.75rem;
-  background: rgba(0, 240, 255, 0.06);
-  border: 1px solid rgba(0, 240, 255, 0.25);
+  background: rgba(46, 96, 137, 0.06);
+  border: 1px solid rgba(46, 96, 137, 0.22);
   border-radius: 6px;
   font-size: 0.7rem;
   color: var(--text-muted);
@@ -2087,7 +2093,7 @@ body {
 }
 
 .det-location-card {
-  background: rgba(7, 10, 15, 0.85);
+  background: #faf8f4;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.75rem;
@@ -2117,7 +2123,7 @@ body {
 
 .badge-muted-tag {
   background: rgba(148, 163, 184, 0.14);
-  color: #cbd5e1;
+  color: #4e5852;
   border: 1px solid rgba(148, 163, 184, 0.3);
 }
 
@@ -2144,7 +2150,7 @@ body {
 }
 
 .det-advisory-box {
-  background: rgba(13, 19, 29, 0.9);
+  background: #f5f2eb;
   border-top: 1px solid var(--border-dim);
   padding-top: 0.5rem;
   display: flex;
@@ -2187,7 +2193,7 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.45rem 0.6rem;
-  background: rgba(13, 19, 29, 0.9);
+  background: #f5f2eb;
   border: 1px solid var(--border-dim);
   border-radius: 5px;
 }
@@ -2261,7 +2267,7 @@ body {
 }
 
 .det-priority-dist-card {
-  background: rgba(7, 10, 15, 0.85);
+  background: #faf8f4;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.5rem 0.65rem;
@@ -2281,7 +2287,7 @@ body {
 
 .det-dist-bar-track {
   height: 5px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(29, 36, 32, 0.08);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -2316,7 +2322,7 @@ body {
 }
 
 .det-rec-card {
-  background: rgba(7, 10, 15, 0.88);
+  background: #faf8f4;
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   padding: 0.7rem 0.8rem;
@@ -2374,15 +2380,15 @@ body {
   gap: 0.3rem;
   padding: 0.2rem 0.45rem;
   border-radius: 4px;
-  background: rgba(0, 240, 255, 0.08);
-  border: 1px solid rgba(0, 240, 255, 0.25);
+  background: rgba(46, 96, 137, 0.07);
+  border: 1px solid rgba(46, 96, 137, 0.22);
   color: var(--text-main);
 }
 
 .det-defect-pill {
   background: rgba(245, 158, 11, 0.1);
-  border-color: rgba(245, 158, 11, 0.3);
-  color: #fbbf24;
+  border-color: rgba(196, 122, 10, 0.28);
+  color: #9a5b04;
 
   &.muted {
     background: rgba(148, 163, 184, 0.1);
@@ -2399,7 +2405,79 @@ body {
 
 .det-loc-defects {
   font-size: 0.64rem;
-  color: #fbbf24;
+  color: #9a5b04;
+}
+
+.dataset-thumb-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.35rem 0;
+}
+
+.dataset-thumb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  padding: 0.25rem;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: border-color 0.15s ease;
+
+  img {
+    width: 72px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+  }
+
+  span {
+    font-size: 0.58rem;
+    color: var(--text-muted);
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover:not(:disabled),
+  &.selected {
+    border-color: var(--forest);
+  }
+}
+
+.history-thumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.history-thumb-img {
+  width: 36px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border-dim);
+  flex-shrink: 0;
+}
+
+.det-details-toggle {
+  margin-top: 0.25rem;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--steel);
+    user-select: none;
+  }
 }
 
 @media (max-width: 720px) {
