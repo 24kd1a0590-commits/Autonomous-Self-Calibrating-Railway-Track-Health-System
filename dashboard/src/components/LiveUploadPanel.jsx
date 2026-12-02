@@ -23,7 +23,7 @@ export default function LiveUploadPanel({
   const [showLocalPreview, setShowLocalPreview] = useState(false);
   const [imgLoadError, setImgLoadError] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [activeTab, setActiveTab] = useState('FINAL'); // 'ORIGINAL' | 'RAW_DETECT' | 'CALIBRATED' | 'FINAL'
+  const [activeTab, setActiveTab] = useState('COMPARE'); // 'COMPARE' | 'FINAL' | 'CALIBRATED' | 'RAW_DETECT' | 'ORIGINAL'
   const [gpsStatus, setGpsStatus] = useState("");
   const [locatingGps, setLocatingGps] = useState(false);
   const fileInputRef = useRef(null);
@@ -149,6 +149,10 @@ export default function LiveUploadPanel({
   const rawAnnotatedUrl = activeInspection?.image_urls?.raw_annotated || activeInspection?.raw_annotated_image || rawBackendUrl;
   const calibratedBackendUrl = activeInspection?.image_urls?.calibrated || activeInspection?.calibrated_image;
   const finalAnnotatedUrl = activeInspection?.image_urls?.annotated || activeInspection?.annotated_image;
+
+  const originalUrlResolved = resolveMediaUrl(rawBackendUrl);
+  const finalUrlResolved = resolveMediaUrl(finalAnnotatedUrl);
+  const canCompareSideBySide = Boolean(originalUrlResolved && finalUrlResolved && !showLocalPreview && !isInspecting);
 
   const currentDisplayedImage = isInspecting
     ? null
@@ -412,28 +416,34 @@ export default function LiveUploadPanel({
         <div className="image-viewer-header" style={{ flexWrap: 'wrap', gap: '8px' }}>
           <div className="view-tabs">
             <button 
-              className={`view-tab-btn ${activeTab === 'ORIGINAL' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('ORIGINAL'); if (onSwitchImageMode) onSwitchImageMode('ORIGINAL'); }}
+              className={`view-tab-btn ${activeTab === 'COMPARE' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('COMPARE'); if (onSwitchImageMode) onSwitchImageMode('COMPARE'); }}
             >
-              ORIGINAL
-            </button>
-            <button 
-              className={`view-tab-btn ${activeTab === 'RAW_DETECT' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('RAW_DETECT'); if (onSwitchImageMode) onSwitchImageMode('RAW_DETECT'); }}
-            >
-              RAW DETECT
-            </button>
-            <button 
-              className={`view-tab-btn ${activeTab === 'CALIBRATED' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('CALIBRATED'); if (onSwitchImageMode) onSwitchImageMode('CALIBRATED'); }}
-            >
-              CALIBRATED
+              Side-by-Side
             </button>
             <button 
               className={`view-tab-btn ${activeTab === 'FINAL' ? 'active' : ''}`}
               onClick={() => { setActiveTab('FINAL'); if (onSwitchImageMode) onSwitchImageMode('FINAL'); }}
             >
-              FINAL RESULT
+              Analyzed Photo
+            </button>
+            <button 
+              className={`view-tab-btn ${activeTab === 'CALIBRATED' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('CALIBRATED'); if (onSwitchImageMode) onSwitchImageMode('CALIBRATED'); }}
+            >
+              Adjusted Photo
+            </button>
+            <button 
+              className={`view-tab-btn ${activeTab === 'ORIGINAL' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('ORIGINAL'); if (onSwitchImageMode) onSwitchImageMode('ORIGINAL'); }}
+            >
+              Original Photo
+            </button>
+            <button 
+              className={`view-tab-btn ${activeTab === 'RAW_DETECT' ? 'active' : ''}`}
+              onClick={() => { setActiveTab('RAW_DETECT'); if (onSwitchImageMode) onSwitchImageMode('RAW_DETECT'); }}
+            >
+              Before Adjustment
             </button>
           </div>
 
@@ -482,13 +492,34 @@ export default function LiveUploadPanel({
         <div className="main-image-viewport" style={{ position: 'relative', minHeight: '380px' }}>
           {isInspecting ? (
             <div className="viewport-placeholder" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-              <RefreshCw size={48} className="spin-icon text-cyan" style={{ marginBottom: '16px' }} />
-              <span className="text-cyan font-mono" style={{ fontSize: '16px', fontWeight: 'bold', letterSpacing: '1px' }}>
-                Analyzing image...
+              <RefreshCw size={44} className="spin-icon text-forest" style={{ marginBottom: '14px' }} />
+              <span style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-main)' }}>
+                Checking track photo...
               </span>
-              <span className="text-muted font-mono" style={{ fontSize: '12px', marginTop: '6px' }}>
-                Running Image Quality Assessment → Self-Calibration → YOLO Detection → Reliability Evaluation
+              <span style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '6px' }}>
+                Adjusting photo clarity, spotting track defects, and calculating Track Health Score
               </span>
+            </div>
+          ) : activeTab === 'COMPARE' && canCompareSideBySide && !imgLoadError ? (
+            <div className="ux-compare-grid">
+              <div className="ux-compare-pane">
+                <span className="ux-compare-label">Original Photo</span>
+                <img
+                  src={originalUrlResolved}
+                  alt="Original railway track photo"
+                  className="viewport-img"
+                  onError={() => setImgLoadError(true)}
+                />
+              </div>
+              <div className="ux-compare-pane">
+                <span className="ux-compare-label">Analyzed Photo (with detected issues)</span>
+                <img
+                  src={finalUrlResolved}
+                  alt="Analyzed railway track photo with defect boxes"
+                  className="viewport-img"
+                  onError={() => setImgLoadError(true)}
+                />
+              </div>
             </div>
           ) : currentDisplayedImage && !imgLoadError ? (
             <img 
@@ -501,42 +532,42 @@ export default function LiveUploadPanel({
           ) : imgLoadError ? (
             <div className="viewport-placeholder">
               <AlertCircle size={36} className="text-ruby" />
-              <span>FAILED TO LOAD IMAGE FROM BACKEND</span>
+              <span>Could not load track photo from server.</span>
             </div>
           ) : (
             <div className="viewport-placeholder">
               <UploadCloud size={40} className="text-dim" />
-              <span>SELECT OR UPLOAD A RAILWAY TRACK IMAGE TO VIEW</span>
+              <span>Upload or select a railway track photo to inspect it.</span>
             </div>
           )}
         </div>
 
-        {activeInspection && !isInspecting && !showLocalPreview && (activeTab === 'FINAL' || activeTab === 'RAW_DETECT') && (
+        {activeInspection && !isInspecting && !showLocalPreview && (activeTab === 'COMPARE' || activeTab === 'FINAL' || activeTab === 'RAW_DETECT') && (
           <div style={{
             marginTop: '10px',
-            padding: '8px 12px',
-            backgroundColor: '#070a0f',
-            border: '1px solid #1a2336',
+            padding: '10px 14px',
+            backgroundColor: 'var(--bg-subtle)',
+            border: '1px solid var(--border-dim)',
             borderRadius: '6px',
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '8px',
-            fontSize: '11px'
+            fontSize: '13px'
           }}>
-            <span className="font-mono text-muted">
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
               {activeTab === 'RAW_DETECT'
-                ? `RAW DETECTIONS (BEFORE CALIBRATION): ${rawDefectCount}`
-                : `CALIBRATED DETECTIONS (${calibStatusText} • ${relStatus}${isTrustworthy ? '' : ' — MANUAL VERIFICATION'}): ${defectsCount}`}
+                ? `Issues spotted before adjustment: ${rawDefectCount}`
+                : `Issues spotted: ${defectsCount} (${isTrustworthy ? relStatus : 'Low photo reliability — verify manually'})`}
             </span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               {(activeTab === 'RAW_DETECT' ? rawDefectsList : calibratedDefectsList).length === 0 ? (
-                <span className="badge-good font-mono">NO DEFECTS IN THIS STAGE</span>
+                <span className="badge-good">No issues spotted</span>
               ) : (
                 (activeTab === 'RAW_DETECT' ? rawDefectsList : calibratedDefectsList).map((d, idx) => (
-                  <span key={idx} className="badge-critical font-mono">
-                    {d.class} {(d.confidence * 100).toFixed(1)}% [{d.bounding_box?.x1}, {d.bounding_box?.y1}, {d.bounding_box?.x2}, {d.bounding_box?.y2}]
+                  <span key={idx} className="badge-critical">
+                    {d.class} • {Math.round(d.confidence * 100)}% confidence
                   </span>
                 ))
               )}

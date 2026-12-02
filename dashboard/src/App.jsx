@@ -1,16 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Header from "./components/Header";
-import HeroSection from "./components/HeroSection";
+import OverviewPanel from "./components/OverviewPanel";
 import LiveUploadPanel from "./components/LiveUploadPanel";
-import CompletePipeline from "./components/CompletePipeline";
-import MetricCards from "./components/MetricCards";
-import SelfCalibrationPanel from "./components/SelfCalibrationPanel";
-import ReliabilityPanel from "./components/ReliabilityPanel";
-import DecisionSupportPanel from "./components/DecisionSupportPanel";
-import BatchOverview from "./components/BatchOverview";
+import InspectResultSummary from "./components/InspectResultSummary";
 import InspectionHistoryTable from "./components/InspectionHistoryTable";
 import RailwayMapSection from "./components/RailwayMapSection";
-import DeteriorationAnalysisPanel from "./components/DeteriorationAnalysisPanel";
+import HealthTrendsPanel from "./components/HealthTrendsPanel";
+import MaintenanceActionsPanel from "./components/MaintenanceActionsPanel";
 import Footer from "./components/Footer";
 
 import {
@@ -102,7 +98,7 @@ function buildSummaryEntry(result) {
 }
 
 function App() {
-  const [activeMode, setActiveMode] = useState("LIVE"); // 'LIVE' | 'MAP' | 'HISTORY'
+  const [activeMode, setActiveMode] = useState("OVERVIEW"); // 'OVERVIEW' | 'INSPECT' | 'MAP' | 'HISTORY' | 'TRENDS' | 'ACTIONS'
   const [selectedInspection, setSelectedInspection] = useState(null);
   const [testImages, setTestImages] = useState([]);
 
@@ -386,7 +382,7 @@ function App() {
     if (item._isStaticFallback) {
       const imgName = item.filename || item.image || item.id;
       runInspectionForDatasetImage(imgName);
-      if (switchToLive) setActiveMode("LIVE");
+      if (switchToLive) setActiveMode("INSPECT");
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
@@ -397,7 +393,7 @@ function App() {
       setIsInspecting(false);
       setActiveStageIndex(8);
       setSelectedInspection(cached);
-      if (switchToLive) setActiveMode("LIVE");
+      if (switchToLive) setActiveMode("INSPECT");
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
@@ -408,7 +404,7 @@ function App() {
       setIsInspecting(false);
       setActiveStageIndex(8);
       setSelectedInspection(detail);
-      if (switchToLive) setActiveMode("LIVE");
+      if (switchToLive) setActiveMode("INSPECT");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setUploadError(err.message || `Failed to load stored inspection '${item.id}'.`);
@@ -443,7 +439,11 @@ function App() {
     if (activeMode === "MAP" && backendOnline && geoDirtyRef.current) {
       loadGeospatialData(geoFiltersRef.current);
     }
-    if (activeMode === "DETERIORATION" && backendOnline && deteriorationDirtyRef.current) {
+    if (
+      (activeMode === "OVERVIEW" || activeMode === "TRENDS" || activeMode === "ACTIONS") &&
+      backendOnline &&
+      deteriorationDirtyRef.current
+    ) {
       loadDeteriorationData(deteriorationFiltersRef.current);
     }
   }, [activeMode, backendOnline, loadGeospatialData, loadDeteriorationData]);
@@ -523,9 +523,18 @@ function App() {
       />
 
       <main className="dashboard-body">
-        {activeMode === "LIVE" ? (
+        {activeMode === "OVERVIEW" ? (
+          <OverviewPanel
+            latestInspection={selectedInspection}
+            historyTotal={historyTotal}
+            deteriorationData={deteriorationData}
+            testImages={testImages}
+            backendOnline={backendOnline}
+            onNavigate={setActiveMode}
+            onInspectSample={runInspectionForDatasetImage}
+          />
+        ) : activeMode === "INSPECT" ? (
           <>
-            {/* 1. Main Action: Dropzone & Dataset Selector & Viewport */}
             <LiveUploadPanel
               backendOnline={backendOnline}
               isInspecting={isInspecting}
@@ -538,46 +547,13 @@ function App() {
               onGeoCoordsChange={handleGeoCoordsChange}
             />
 
-            {/* 2. Compact 9-Stage Visual Pipeline */}
-            <CompletePipeline 
-              data={selectedInspection} 
-              isInspecting={isInspecting} 
-              activeStageIndex={activeStageIndex} 
-            />
-
-            {/* 3. Four Main Dominant Metric Cards */}
-            <MetricCards data={selectedInspection} />
-
-            {/* 4. Visual 2-Column Grid Row 1: THI Arc Gauge & Reliability Breakdown */}
-            <section className="control-grid-2col">
-              <HeroSection activeInspection={selectedInspection} />
-              <ReliabilityPanel data={selectedInspection} />
-            </section>
-
-            {/* 5. Visual 2-Column Grid Row 2: Self-Calibration & Decision Support */}
-            <section className="control-grid-2col">
-              <SelfCalibrationPanel data={selectedInspection} />
-              <DecisionSupportPanel data={selectedInspection} />
-            </section>
-
-            {/* 6. Collapsible Inspection History Section at Bottom */}
-            <InspectionHistoryTable
-              activeId={selectedInspection?.id}
-              onSelectInspection={(item) => handleSelectHistoricalInspection(item, false)}
-              defaultExpanded={false}
-              items={historyItems}
-              total={historyTotal}
-              loading={historyLoading}
-              loadingMore={historyLoadingMore}
-              error={historyError}
-              filters={historyFilters}
-              onFilterChange={handleHistoryFilterChange}
-              onLoadMore={handleLoadMoreHistory}
-              backendOnline={backendOnline}
+            <InspectResultSummary
+              data={selectedInspection}
+              isInspecting={isInspecting}
+              activeStageIndex={activeStageIndex}
             />
           </>
         ) : activeMode === "MAP" ? (
-          /* GEOSPATIAL GIS MAP MODE */
           <RailwayMapSection
             geoData={geoData}
             loading={geoLoading}
@@ -588,9 +564,8 @@ function App() {
             activeInspectionId={selectedInspection?.id}
             backendOnline={backendOnline}
           />
-        ) : activeMode === "DETERIORATION" ? (
-          /* HISTORICAL DETERIORATION & DECISION SUPPORT MODE */
-          <DeteriorationAnalysisPanel
+        ) : activeMode === "TRENDS" ? (
+          <HealthTrendsPanel
             data={deteriorationData}
             loading={deteriorationLoading}
             error={deteriorationError}
@@ -599,29 +574,29 @@ function App() {
             onSelectInspection={handleSelectHistoricalInspection}
             backendOnline={backendOnline}
           />
+        ) : activeMode === "ACTIONS" ? (
+          <MaintenanceActionsPanel
+            data={deteriorationData}
+            loading={deteriorationLoading}
+            error={deteriorationError}
+            onSelectInspection={handleSelectHistoricalInspection}
+            backendOnline={backendOnline}
+          />
         ) : (
-          /* HISTORY MODE */
-          <>
-            <BatchOverview
-              summary={historySummary}
-              totalCount={historyTotal}
-              backendOnline={backendOnline}
-            />
-            <InspectionHistoryTable
-              activeId={selectedInspection?.id}
-              onSelectInspection={(item) => handleSelectHistoricalInspection(item, true)}
-              defaultExpanded={true}
-              items={historyItems}
-              total={historyTotal}
-              loading={historyLoading}
-              loadingMore={historyLoadingMore}
-              error={historyError}
-              filters={historyFilters}
-              onFilterChange={handleHistoryFilterChange}
-              onLoadMore={handleLoadMoreHistory}
-              backendOnline={backendOnline}
-            />
-          </>
+          <InspectionHistoryTable
+            activeId={selectedInspection?.id}
+            onSelectInspection={(item) => handleSelectHistoricalInspection(item, true)}
+            defaultExpanded={true}
+            items={historyItems}
+            total={historyTotal}
+            loading={historyLoading}
+            loadingMore={historyLoadingMore}
+            error={historyError}
+            filters={historyFilters}
+            onFilterChange={handleHistoryFilterChange}
+            onLoadMore={handleLoadMoreHistory}
+            backendOnline={backendOnline}
+          />
         )}
       </main>
 

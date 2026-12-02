@@ -284,15 +284,15 @@ export default function InspectionHistoryTable({
             <table className="compact-control-table">
               <thead>
                 <tr>
-                  <th>IMAGE</th>
-                  <th>SOURCE</th>
-                  <th>TIMESTAMP</th>
-                  <th>LOCATION</th>
-                  <th>THI</th>
-                  <th>DEFECTS</th>
-                  <th>RELIABILITY</th>
-                  <th>RISK</th>
-                  <th>RECOMMENDED ACTION</th>
+                  <th>Track Image</th>
+                  <th>Source</th>
+                  <th>Date &amp; Time</th>
+                  <th>Location</th>
+                  <th>Health Score</th>
+                  <th>Issues</th>
+                  <th>Reliability</th>
+                  <th>Urgency</th>
+                  <th>Recommended Action</th>
                 </tr>
               </thead>
               <tbody>
