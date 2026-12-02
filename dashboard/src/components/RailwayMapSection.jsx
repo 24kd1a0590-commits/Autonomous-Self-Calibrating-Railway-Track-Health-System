@@ -206,23 +206,23 @@ export default function RailwayMapSection({
         )}
         <div className="gis-toolbar-top flex-between">
           <div className="flex-center-gap">
-            <Compass size={17} className="text-cyan" />
-            <h2 className="history-title">RAILWAY INSPECTION GIS MAP</h2>
-            <span className="count-badge font-mono">
-              {geotaggedCount} GEOTAGGED / {totalInspections} TOTAL
+            <Compass size={18} className="text-forest" />
+            <h2 className="history-title">Track Locations Map</h2>
+            <span className="count-badge">
+              {geotaggedCount} with GPS / {totalInspections} total
             </span>
-            <Tooltip text="Interactive GIS intelligence map showing inspection markers by risk, repeated defect hotspots, and location-based historical comparisons." />
+            <Tooltip text="Railway GIS map showing geotagged inspection markers, repeated issue hotspots, and location-based comparisons." />
           </div>
 
-          <div className="gis-legend-row font-mono">
+          <div className="gis-legend-row">
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#1f5e3b' }} /> LOW
+              <span className="legend-dot" style={{ backgroundColor: '#1f5e3b' }} /> Low Risk
             </span>
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#c47a0a' }} /> MEDIUM
+              <span className="legend-dot" style={{ backgroundColor: '#c47a0a' }} /> Medium Risk
             </span>
             <span className="gis-legend-chip">
-              <span className="legend-dot" style={{ backgroundColor: '#a93226' }} /> HIGH / CRITICAL
+              <span className="legend-dot" style={{ backgroundColor: '#a93226' }} /> High / Critical
             </span>
             <button
               type="button"
@@ -230,7 +230,7 @@ export default function RailwayMapSection({
               onClick={() => setFitSignal((s) => s + 1)}
               disabled={markers.length === 0}
             >
-              <Crosshair size={11} /> FIT BOUNDS
+              <Crosshair size={13} /> Fit Map
             </button>
           </div>
         </div>
@@ -238,26 +238,26 @@ export default function RailwayMapSection({
         <div className="gis-filters-and-kpis">
           <div className="history-advanced-filters">
             <label className="history-filter-control">
-              <span>RISK</span>
+              <span>Urgency</span>
               <select
                 value={filters?.risk_level || 'ALL'}
                 onChange={(e) => updateFilter({ risk_level: e.target.value })}
               >
-                <option value="ALL">ALL</option>
-                <option value="LOW">LOW</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="HIGH">HIGH</option>
-                <option value="CRITICAL">CRITICAL</option>
+                <option value="ALL">All levels</option>
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+                <option value="CRITICAL">Critical</option>
               </select>
             </label>
 
             <label className="history-filter-control">
-              <span>DEFECT</span>
+              <span>Issue</span>
               <select
                 value={filters?.defect_type || 'ALL'}
                 onChange={(e) => updateFilter({ defect_type: e.target.value })}
               >
-                <option value="ALL">ALL</option>
+                <option value="ALL">All issues</option>
                 {defectOptions.map((d) => (
                   <option key={d} value={d}>
                     {d}
@@ -267,7 +267,7 @@ export default function RailwayMapSection({
             </label>
 
             <label className="history-filter-control">
-              <span>AREA</span>
+              <span>Area</span>
               <select
                 value={selectedZone}
                 onChange={(e) => {
@@ -279,7 +279,7 @@ export default function RailwayMapSection({
                   }
                 }}
               >
-                <option value="ALL">ALL ZONES ({areaDistribution.length})</option>
+                <option value="ALL">All areas ({areaDistribution.length})</option>
                 {areaDistribution.map((area) => (
                   <option key={area.cell_key} value={area.cell_key}>
                     {area.latitude.toFixed(3)}, {area.longitude.toFixed(3)} ({area.inspection_count})
@@ -289,7 +289,7 @@ export default function RailwayMapSection({
             </label>
 
             <label className="history-filter-control">
-              <span>FROM</span>
+              <span>From</span>
               <input
                 type="date"
                 value={filters?.date_from || ''}
@@ -298,7 +298,7 @@ export default function RailwayMapSection({
             </label>
 
             <label className="history-filter-control">
-              <span>TO</span>
+              <span>To</span>
               <input
                 type="date"
                 value={filters?.date_to || ''}

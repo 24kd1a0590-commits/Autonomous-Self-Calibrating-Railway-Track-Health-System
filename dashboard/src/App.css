@@ -1324,17 +1324,28 @@ body {
 
 .filter-pill-btn {
   background: #f5f2eb;
-  border: 1px solid var(--border-dim);
-  color: var(--text-muted);
-  font-size: 0.65rem;
-  font-weight: 800;
-  padding: 0.25rem 0.6rem;
-  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.35rem 0.75rem;
+  border-radius: 5px;
   cursor: pointer;
 
+  &:hover:not(:disabled) {
+    background: #eae4d8;
+    border-color: var(--forest);
+  }
+
   &.active {
-    background: var(--cyan);
-    color: #f5f2eb;
+    background: var(--forest);
+    color: #ffffff;
+    border-color: var(--forest);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }
 
@@ -1539,8 +1550,8 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.55rem 0.75rem;
-  background: rgba(7, 10, 15, 0.75);
+  padding: 0.65rem 0.85rem;
+  background: var(--bg-subtle);
   border: 1px solid var(--border-dim);
   border-radius: 6px;
 }
@@ -1548,20 +1559,20 @@ body {
 .history-filter-control {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.62rem;
-  font-weight: 800;
-  color: var(--text-dim);
-  letter-spacing: 0.06em;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: 0.02em;
 
   select,
   input {
-    background: #faf8f4;
-    border: 1px solid var(--border-dim);
-    color: var(--text-primary, #e5e7eb);
-    font-size: 0.68rem;
-    padding: 0.25rem 0.45rem;
-    border-radius: 4px;
+    background: #ffffff;
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    font-size: 0.85rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 5px;
   }
 }
 
@@ -1622,8 +1633,8 @@ body {
    ========================================================================== */
 .geo-input-card {
   margin-top: 0.75rem;
-  padding: 0.65rem 0.75rem;
-  background: rgba(7, 10, 15, 0.82);
+  padding: 0.75rem 0.85rem;
+  background: var(--bg-subtle);
   border: 1px solid var(--border-dim);
   border-radius: 6px;
   display: flex;
@@ -1681,17 +1692,18 @@ body {
   gap: 0.2rem;
 
   span {
-    font-size: 0.6rem;
-    color: var(--text-dim);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
   }
 
   input {
-    background: #faf8f4;
-    border: 1px solid var(--border-dim);
-    color: var(--text-primary, #e5e7eb);
+    background: #ffffff;
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
     border-radius: 4px;
-    padding: 0.32rem 0.5rem;
-    font-size: 0.72rem;
+    padding: 0.4rem 0.55rem;
+    font-size: 0.85rem;
     width: 100%;
     box-sizing: border-box;
   }
@@ -1722,15 +1734,17 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.85rem;
-  font-size: 0.66rem;
-  color: var(--text-muted);
+  gap: 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
 }
 
 .gis-legend-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  color: var(--text-main);
 }
 
 .gis-filters-and-kpis {
@@ -1803,26 +1817,27 @@ body {
   left: 14px;
   right: 14px;
   z-index: 500;
-  background: rgba(9, 14, 23, 0.92);
-  border: 1px solid var(--border-cyan);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 0.65rem 0.85rem;
+  padding: 0.75rem 0.95rem;
   display: flex;
   align-items: center;
   gap: 0.7rem;
   pointer-events: none;
+  box-shadow: 0 2px 8px rgba(29, 36, 32, 0.12);
 }
 
 .gis-empty-text {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  font-size: 0.7rem;
+  font-size: 0.85rem;
   color: var(--text-muted);
 
   strong {
-    color: var(--cyan);
-    font-size: 0.72rem;
+    color: var(--text-main);
+    font-size: 0.9rem;
   }
 }
 
@@ -1849,13 +1864,14 @@ body {
 
 .gis-detail-card,
 .gis-compare-card {
-  background: rgba(7, 10, 15, 0.82);
+  background: var(--bg-subtle);
   border: 1px solid var(--border-dim);
   border-radius: 6px;
-  padding: 0.7rem;
+  padding: 0.85rem;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
+  color: var(--text-main);
 }
 
 .gis-card-title-row,
@@ -1932,44 +1948,45 @@ body {
 }
 
 .gis-popup-card {
-  min-width: 215px;
+  min-width: 225px;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  color: #e5e7eb;
+  gap: 0.5rem;
+  color: var(--text-main);
 }
 
 .gis-popup-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.72rem;
-  font-weight: 800;
-  color: #2e6089;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-main);
 }
 
 .gis-popup-grid {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0.2rem 0.55rem;
-  font-size: 0.66rem;
+  gap: 0.25rem 0.65rem;
+  font-size: 0.82rem;
+  color: var(--text-main);
 }
 
 .gis-popup-actions {
   display: flex;
-  gap: 0.4rem;
-  margin-top: 0.2rem;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
 }
 
 .gis-btn-primary,
 .gis-btn-secondary {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  font-size: 0.62rem;
-  font-weight: 800;
-  padding: 0.3rem 0.55rem;
-  border-radius: 4px;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.38rem 0.65rem;
+  border-radius: 5px;
   cursor: pointer;
 }
 
@@ -1980,22 +1997,26 @@ body {
 }
 
 .gis-btn-secondary {
-  background: #111827;
-  color: #e5e7eb;
-  border: 1px solid #334155;
+  background: #ffffff;
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
 }
 
 .gis-helper-note {
-  font-size: 0.68rem;
-  color: var(--text-dim);
+  font-size: 0.85rem;
+  color: var(--text-muted);
   margin: 0;
 }
 
 .leaflet-popup-content-wrapper,
 .leaflet-popup-tip {
-  background: #faf8f4 !important;
-  color: #e5e7eb !important;
-  border: 1px solid #1e293b;
+  background: #ffffff !important;
+  color: var(--text-main) !important;
+  border: 1px solid var(--border-dim);
 }
 
 @media (max-width: 1050px) {
@@ -3188,6 +3209,175 @@ body {
   margin-top: auto;
   display: flex;
   justify-content: flex-end;
+}
+
+/* 12-Stage Interactive Image Processing Journey */
+.ux-journey-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ux-journey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ux-journey-item {
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+
+  &.ux-step-done {
+    border-left: 3px solid var(--forest);
+  }
+  &.ux-step-skipped {
+    border-left: 3px solid var(--border-strong);
+    background: #f9f7f2;
+  }
+  &.ux-step-reverted {
+    border-left: 3px solid var(--amber);
+  }
+}
+
+.ux-journey-row {
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-main);
+
+  &:hover {
+    background: rgba(29, 36, 32, 0.03);
+  }
+}
+
+.ux-journey-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.ux-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-main);
+  flex-shrink: 0;
+}
+
+.ux-step-icon {
+  color: var(--steel);
+  flex-shrink: 0;
+}
+
+.ux-journey-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+
+  strong {
+    font-size: 0.92rem;
+    color: var(--text-main);
+  }
+
+  span {
+    font-size: 0.84rem;
+    color: var(--text-muted);
+  }
+}
+
+.ux-journey-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.ux-step-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+
+  &.ux-step-done {
+    background: rgba(31, 94, 59, 0.12);
+    color: var(--forest);
+  }
+  &.ux-step-skipped {
+    background: var(--bg-input);
+    color: var(--text-muted);
+  }
+  &.ux-step-reverted {
+    background: rgba(196, 122, 10, 0.14);
+    color: var(--amber);
+  }
+  &.ux-step-running {
+    background: rgba(46, 96, 137, 0.14);
+    color: var(--steel);
+  }
+}
+
+.ux-journey-detail {
+  border-top: 1px solid var(--border-dim);
+  background: var(--bg-panel);
+  padding: 0.75rem 0.95rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.ux-journey-detail-text {
+  flex: 1 1 260px;
+
+  p {
+    margin: 0 0 0.35rem;
+    font-size: 0.88rem;
+    color: var(--text-main);
+  }
+}
+
+.ux-journey-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+
+  img {
+    width: 140px;
+    height: 92px;
+    object-fit: cover;
+    border-radius: 5px;
+    border: 1px solid var(--border-dim);
+  }
+
+  span {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
 }
 
 @media (max-width: 980px) {

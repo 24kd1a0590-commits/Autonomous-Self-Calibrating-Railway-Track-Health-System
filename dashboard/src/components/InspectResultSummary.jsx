@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import Tooltip from './Tooltip';
 import CompletePipeline from './CompletePipeline';
+import InspectionJourney from './InspectionJourney';
 import {
   describeDefectPlainEnglish,
   describeReliability,
@@ -162,7 +163,10 @@ export default function InspectResultSummary({ data, isInspecting, activeStageIn
         </>
       )}
 
-      {/* 3. Expandable Technical Details (preserves original technical terms & 9-stage pipeline) */}
+      {/* 3. Complete Interactive 12-Stage Image Processing Journey */}
+      <InspectionJourney data={data} isInspecting={isInspecting} activeStageIndex={activeStageIndex} />
+
+      {/* 4. Expandable Technical Details (preserves original technical terms & 9-stage pipeline) */}
       <details className="panel ux-tech-details" open={isInspecting}>
         <summary className="ux-tech-summary">
           <span>
